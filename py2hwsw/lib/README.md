@@ -124,6 +124,37 @@ If the board server is not installed, the FPGA board can be accessed by any user
 but collisions may occur, and one user may reprogram the board while another is
 using it.
 
+## Implement a hardware module in ASIC
+
+A hardware module can be implemented from RTL to GDSII with the
+[LibreLane](https://github.com/librelane/librelane) flow in
+`py2hwsw/hardware/asic`. The PDK must be installed manually once, before the
+first run:
+
+```bash
+nix-shell --run "ciel fetch --pdk sky130A 8afc8346a57fe1ab7934ba5a6056ea8b43078e71"
+nix-shell --run "ciel enable --pdk sky130A 8afc8346a57fe1ab7934ba5a6056ea8b43078e71"
+```
+
+Then run the flow from the `py2hwsw/lib` directory:
+
+```bash
+nix-shell --run "make asic-build CORE=module_name BUILD_DIR=build_name"
+```
+
+For the `iob_system` SoC, the ASIC wrapper is enabled by default and the
+implemented top module is `iob_system_asic`:
+
+```bash
+nix-shell --run "make asic-build CORE=iob_system BUILD_DIR=iob_system_asic"
+```
+
+The results are stored in
+`build_name/hardware/asic/runs/<run tag>/final/`. See
+[`py2hwsw/hardware/asic/README.md`](../hardware/asic/README.md) for the
+remaining targets (`asic-drc`, `asic-lvs`, `asic-sta`, `asic-gui`, `asic-sim`,
+`asic-report`), the configuration options, and the memory hard-macro mapping.
+
 ## Export Cores for FuseSoC
 
 After generating the build directory for a core, users may call the Py2HWSW `export_fusesoc` target to export the core for [FuseSoC](https://github.com/olofk/fusesoc).

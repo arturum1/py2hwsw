@@ -15,17 +15,26 @@ flow, formerly known as OpenLane 2) and an open source PDK.
 
 - `librelane` and `ciel` in the `PATH` (they are part of the py2hwsw nix
   environment, see `py2hwsw/lib/default.nix`).
-- A PDK installed with `ciel`. The version of the PDK can be installed with:
+- A PDK installed with `ciel`. This is a manual one-time step: neither the
+  Makefile nor LibreLane installs the PDK automatically. Install and enable the
+  version compatible with the `librelane` in use (the PDK hashes are in
+  `pdk_hashes.yaml` inside the `librelane` package). Known-working versions:
 
+  **Sky130A (SkyWater 130nm)**
   ```bash
-  ciel fetch --pdk sky130A <version>
-  ciel enable --pdk sky130A <version>
+  nix-shell --run "ciel fetch --pdk sky130A 8afc8346a57fe1ab7934ba5a6056ea8b43078e71"
+  nix-shell --run "ciel enable --pdk sky130A 8afc8346a57fe1ab7934ba5a6056ea8b43078e71"
   ```
 
-  The PDK version compatible with the `librelane` in use is the `sky130` value
-  of the `pdk_hashes.yaml` file inside the `librelane` package. The pad-ring
-  flow additionally requires a PDK revision containing
-  `libs.tech/librelane/sky130_ef_io/config.tcl`.
+  **IHP SG13G2 (130nm)**
+  ```bash
+  nix-shell --run "ciel fetch --pdk ihp-sg13g2 c4b8b4e5e7a05f375cca3815d51b3a37721fbf5c"
+  nix-shell --run "ciel enable --pdk ihp-sg13g2 c4b8b4e5e7a05f375cca3815d51b3a37721fbf5c"
+  ```
+
+  The PDK is installed under `~/.ciel` by default, or under `$PDK_ROOT` when
+  that variable is set. Other PDK versions can be found in
+  `pdk_hashes.yaml` inside the `librelane` package.
 
 ## Usage
 
@@ -54,13 +63,22 @@ Results of a run are stored under `runs/<run tag>/`, and the final views
 
 ## Padframe
 
-By default, the setup generates `<top>_pads.v` and `config_padframe.json`, and
-`asic-build` runs the LibreLane `chip` flow, which places a Sky130 pad ring
-around the core. Each logical RTL port is assigned to a fixed-tie
-`sky130_ef_io__gpiov2_pad`; inputs use `DM=001`, outputs use `DM=110`, and
-clamped power pads are added for the core and I/O supplies. The pad cells are
-connected to the top-level pad pins, so the GDSII contains the bond pads and
-their ESD/driver circuitry.
+By default (`ASIC_PADFRAME=1`), the setup generates `<top>_pads.v` and
+`config_padframe.json`, and `asic-build` runs the LibreLane `chip` flow, which
+places a pad ring around the core. Each logical RTL port is assigned to a pad
+cell appropriate for the target PDK.
+
+### Supported PDKs and Pad Profiles
+
+| Feature | Sky130 (`sky130*`) | IHP SG13G2 (`ihp-sg13g2`) |
+|---------|-------------------|---------------------------|
+| Pad cell library | `sky130_ef_io` | `sg13g2_io` |
+| Signal pad (in/out/inout) | `sky130_ef_io__gpiov2_pad` (bidirectional) | `sg13g2_IOPadIn` / `sg13g2_IOPadOut4mA` / `sg13g2_IOPadInOut4mA` |
+| Power pads (VDD/VSS) | `sky130_ef_io__vccd_lvc_clamped_pad` etc. (connected to pins) | `sg13g2_IOPadVdd/Vss/IOVdd/IOVss` (no pins, marked `(* keep *)`) |
+| Common analog supplies | VCCHIB, VDDA, VSSA, VCCD, VSSD, VDDIO, VSSIO | Merged: VPWR/VGND only |
+| Bond pads | Enabled (`sky130_ef_io__bond_pad`) | **Disabled** (no `bondpad_70x70` in PDK) |
+| IO terminal placement | `sky130_ef_io__gpiov2_pad/PAD` | `sg13g2_IOPadIn/pad`, `sg13g2_IOPadOut4mA/pad`, `sg13g2_IOPadInOut4mA/pad` |
+| `PAD_CELL_LIBRARY` | `sky130_ef_io` | `sg13g2_io` |
 
 To implement the original core without pads, set `ASIC_PADFRAME=0`:
 
@@ -145,10 +163,22 @@ defaults because of issues observed with the open source PDKs:
 | `PL_OPTIMIZE_MIRRORING`   | `0`   | Mirroring during detailed placement can leave overlaps that the flow cannot legalize     |
 | `TIMING_VIOLATION_CORNERS` | `*` | The PDK defaults restrict the timing violation checkers to the typical corners, which hides violations at the slow/fast corners of the post-layout timing |
 
+**IHP-specific defaults** (encoded in `asic_config_gen.py`):
+| Variable | Value | Reason |
+| -------- | ----- | ------ |
+| `PDN_VOFFSET` / `PDN_HOFFSET` | `4` | PDK default 13.6 causes "Insufficient width" on small cores |
+| `FP_CORE_UTIL` | `20` | Extra room for small designs |
+
 The frequency reported by `make asic-report` is the one of the *constrained*
 clock period, shortened by the worst setup slack of all corners. The intermediate
 timing analysis of the flow only reports the typical corners, so the post-layout
 signoff timing is the one to trust.
+
+## Known Issues
+
+- **Sky130 padframe DRC**: The upstream LibreLane 3.0.3 Sky130 padframe configuration has known DRC violations in the I/O ring. This is an upstream issue, not a Py2HWSW bug. Padless Sky130 flow is clean.
+- **Magic DRC runtime**: On large designs with heavy fill, Magic DRC (step 61) can take >1 hour. KLayout DRC is faster and runs first.
+- **IHP simulation**: Gate-level ASIC simulation (`asic-sim`) is not yet implemented for IHP (missing `sim.mk`).
 
 A core or a user can add or override settings by providing an `asic_build.mk`
 file in this directory (it is included by the `Makefile`, if it exists), or by
