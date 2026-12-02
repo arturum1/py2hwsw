@@ -132,13 +132,14 @@ def write_sram_include(recipes, macros, out_dir):
     sram = [r for r in dedupe(recipes) if r["name"] in macros]
 
     def instantiate(r, instance="u_sram"):
+        # NOTE: the macro power (vccd1/vssd1) pins are intentionally left
+        # unconnected here. The memory wrapper creates a local floating
+        # 'wire VPWR/VGND', so tying vccd1 to it makes LibreLane's
+        # SetPowerConnections fail (it cannot global-connect a local net).
+        # Instead, LibreLane connects the macro power pins to the top-level
+        # VPWR/VGND from the LEF + PDN_MACRO_CONNECTIONS.
         name = r["name"]
-        data_w = r["word_size"]
-        ws = r.get("write_size", data_w)
         lines = [
-            f"        `ifdef USE_POWER_PINS\n",
-            "            .vccd1(VPWR), .vssd1(VGND),\n",
-            "        `endif\n",
             "            .clk0(clk), .csb0(csb0), .web0(web0),\n",
             "            .addr0(addr0), .din0(din0), .dout0(dout0),\n",
             "            .clk1(clk), .csb1(csb1), .addr1(addr1), .dout1(dout1)\n",
@@ -213,9 +214,11 @@ def update_config(config_path, macros):
     config.pop("OPENRAM_RECIPES", None)
     if macros:
         config["MACROS"] = macros
-        # Power pins of every OpenRAM macro are vccd1/vssd1; drive them from
-        # the top-level VPWR/VGND. ``.*`` matches every macro instance.
-        config["PDN_MACRO_CONNECTIONS"] = [".* VPWR VGND vccd1 vssd1"]
+        # Connect the power pins of every OpenRAM macro instance (their
+        # flattened names end in `g_macro_<n>.u_sram`) to the top-level
+        # VPWR/VGND. Scoped to macross: a bare `.*` would also try to
+        # hook up every standard cell.
+        config["PDN_MACRO_CONNECTIONS"] = [".*g_macro_[0-9]+\\.u_sram VPWR VGND vccd1 vssd1"]
     else:
         config.pop("MACROS", None)
         config.pop("PDN_MACRO_CONNECTIONS", None)
