@@ -25,6 +25,21 @@ PDK_POWER_NETS = {
     "ihp-sg13g2": (["VPWR"], ["VGND"]),
 }
 
+# PDN (Power Distribution Network) default overrides per PDK family.
+# These address PDK defaults that don't work for small designs.
+# The IHP PDK defaults (PDN_VOFFSET=13.6, PDN_HOFFSET=13.6) cause
+# "Insufficient width" errors on small designs because the core area
+# grid is too small to accommodate the straps at that offset.
+PDK_PDN_DEFAULTS = {
+    "ihp-sg13g2": {
+        "PDN_VOFFSET": 4,
+        "PDN_HOFFSET": 4,
+        "FP_CORE_UTIL": 20,
+    },
+}
+
+
+
 # Port names that look like a clock input, for example 'clk_i' or 'wb_clk_i'
 CLOCK_PORT_RE = re.compile(r"^(?:[a-z][a-z0-9]*_)*clk(?:_i)?$")
 # Port names that must never be used as a clock
@@ -87,6 +102,15 @@ def get_pdk_power_nets(pdk):
         if pdk.startswith(family):
             return nets
     raise ValueError(f"Unknown PDK '{pdk}'. Supported: {list(PDK_POWER_NETS)}")
+
+
+
+def get_pdk_pdn_defaults(pdk):
+    """Return a dict of PDN config overrides for a PDK variant name."""
+    for family, overrides in PDK_PDN_DEFAULTS.items():
+        if pdk.startswith(family):
+            return overrides
+    return {}
 
 
 def get_top_module_ports(verilog_path, module_name):
@@ -358,6 +382,11 @@ def get_default_config(core, pdk="sky130A", clock_period=10, extra_config=None):
     }
     if macros:
         config["MACROS"] = macros
+    
+    # Apply PDK-specific PDN defaults
+    pdn_defaults = get_pdk_pdn_defaults(pdk)
+    config.update(pdn_defaults)
+
     config.update(extra_config or {})
     return config
 
