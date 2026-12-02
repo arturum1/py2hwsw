@@ -55,8 +55,13 @@ def generate_macro(recipe, out_dir):
     macro_dir = os.path.abspath(os.path.join(out_dir, name))
     os.makedirs(macro_dir, exist_ok=True)
 
-    views_paths = [f"{name}.{e}" for e in ("gds", "lef", "v", "lib")]
-    if not FORCE and all(os.path.exists(os.path.join(macro_dir, p)) for p in views_paths):
+    views_paths = [f"{name}.gds", f"{name}.lef", f"{name}.v"]
+    have_lib = bool(collect_views_libs(macro_dir, name))
+    if (
+        not FORCE
+        and have_lib
+        and all(os.path.exists(os.path.join(macro_dir, p)) for p in views_paths)
+    ):
         return collect_views(macro_dir, name)
 
     config_path = os.path.join(macro_dir, f"{name}.py")
@@ -98,6 +103,13 @@ def generate_macro(recipe, out_dir):
     return collect_views(macro_dir, name)
 
 
+def collect_views_libs(macro_dir, name):
+    """Return .lib timing files of a macro (corner-suffixed names)."""
+    return glob.glob(os.path.join(macro_dir, f"{name}_*.lib")) + glob.glob(
+        os.path.join(macro_dir, f"{name}.lib")
+    )
+
+
 def collect_views(macro_dir, name):
     views = {"gds": [], "lef": [], "nl": [], "lib": {}}
     for ext in ("gds", "lef"):
@@ -107,9 +119,7 @@ def collect_views(macro_dir, name):
     v = os.path.join(macro_dir, f"{name}.v")
     if os.path.exists(v):
         views["nl"] = [v]
-    libs = glob.glob(os.path.join(macro_dir, f"{name}_*.lib")) + glob.glob(
-        os.path.join(macro_dir, f"{name}.lib")
-    )
+    libs = collect_views_libs(macro_dir, name)
     if libs:
         views["lib"] = {"*": libs}
     return views
