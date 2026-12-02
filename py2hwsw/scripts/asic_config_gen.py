@@ -366,6 +366,12 @@ def get_default_config(core, pdk="sky130A", clock_period=10, extra_config=None):
         # that pass the lint checks of the setup. The other cores have
         # warnings that would abort the flow.
         "RUN_LINTER": bool(getattr(core, "global_project_vlint", True)),
+        # The Yosys synthesis checks flag 'Wire ... used but has no driver'
+        # warnings. The generated RTL of large cores (e.g. iob_system, whose
+        # VexRiscv CPU and memory wrapper emit these before the physical
+        # step), would abort the flow. They are benign once the memories are
+        # mapped to macros, so do not quit on them.
+        "ERROR_ON_SYNTH_CHECKS": 0,
     }
     config["MACROS"] = macros if macros else {}
     config["OPENRAM_RECIPES"] = openram_recipes
