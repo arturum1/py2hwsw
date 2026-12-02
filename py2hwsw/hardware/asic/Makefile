@@ -34,6 +34,9 @@ ASIC_JOBS ?= 4
 
 ASIC_FLOW := $(shell echo $(ASIC_FLOW) | tr 'A-Z' 'a-z')
 ASIC_FLAGS += -f $(ASIC_FLOW) --design-dir . -j $(ASIC_JOBS)
+ifeq ($(strip $(ASIC_PADFRAME)),1)
+ASIC_FLAGS += -S OpenROAD.CheckAntennas
+endif
 
 # Name of the design in the generated configuration. It is the name of the
 # top module of the design, which may be an ASIC wrapper of the core (e.g.

@@ -16,6 +16,7 @@ import subprocess
 PAD_CELL = "sky130_ef_io__gpiov2_pad"
 PAD_SIDE_NAMES = ("PAD_SOUTH", "PAD_EAST", "PAD_NORTH", "PAD_WEST")
 PAD_SITE_WIDTH = 80
+PAD_FILLER_WIDTH = 1
 PAD_CORNER_SIZE = 200
 CORE_MARGIN = 400
 
@@ -247,25 +248,101 @@ def common_supply_connections(exclude=()):
     return [(pin, net) for pin, net in COMMON_SUPPLIES.items() if pin not in exclude]
 
 
+def write_pad_blackbox(asic_dir):
+    common = list(COMMON_SUPPLIES)
+    gpio_inputs = [
+        "OUT",
+        "OE_N",
+        "HLD_H_N",
+        "ENABLE_H",
+        "ENABLE_INP_H",
+        "ENABLE_VDDA_H",
+        "ENABLE_VSWITCH_H",
+        "ENABLE_VDDIO",
+        "INP_DIS",
+        "IB_MODE_SEL",
+        "VTRIP_SEL",
+        "SLOW",
+        "HLD_OVR",
+        "ANALOG_EN",
+        "ANALOG_SEL",
+        "ANALOG_POL",
+    ]
+    gpio_outputs = ["IN", "IN_H", "TIE_HI_ESD", "TIE_LO_ESD"]
+    gpio_inouts = common + [
+        "PAD",
+        "PAD_A_NOESD_H",
+        "PAD_A_ESD_0_H",
+        "PAD_A_ESD_1_H",
+    ]
+    lines = [
+        "// SPDX-FileCopyrightText: 2026 IObundle",
+        "//",
+        "// SPDX-License-Identifier: GPL-3.0-only",
+        "`default_nettype none",
+        "",
+    ]
+
+    def add_module(name, ports, declarations):
+        lines.append("(* blackbox *)")
+        lines.append(f"module {name} (")
+        for port in ports[:-1]:
+            lines.append(f"  {port},")
+        lines.append(f"  {ports[-1]}")
+        lines.append(");")
+        lines.extend(declarations)
+        lines.append("endmodule")
+        lines.append("")
+
+    gpio_ports = gpio_inputs + ["DM"] + gpio_outputs + gpio_inouts
+    gpio_declarations = [f"  input {pin};" for pin in gpio_inputs]
+    gpio_declarations.append("  input [2:0] DM;")
+    gpio_declarations.extend(f"  output {pin};" for pin in gpio_outputs)
+    gpio_declarations.extend(f"  inout {pin};" for pin in gpio_inouts)
+    add_module(PAD_CELL, gpio_ports, gpio_declarations)
+
+    for spec in POWER_PADS.values():
+        ports = common.copy()
+        ports.insert(ports.index(spec["core_pin"]) + 1, spec["pad_pin"])
+        declarations = [f"  inout {pin};" for pin in ports]
+        add_module(spec["cell"], ports, declarations)
+
+    lines.append("`default_nettype wire")
+    path = os.path.join(asic_dir, "sky130_ef_io__blackbox_ports.v")
+    with open(path, "w") as file:
+        file.write("\n".join(lines) + "\n")
+    return path
+
+
 def pad_connections(pin, net):
     return f".{pin}({net})" if net is not None else f".{pin}()"
 
 
-def die_side_for_pads(pads, gap_sites):
+def padring_side_valid(side_width, pads, min_gap):
     total_width = sum(pad["width"] for pad in pads)
-    side = (
-        2 * PAD_CORNER_SIZE + total_width + gap_sites * PAD_SITE_WIDTH * (len(pads) + 1)
+    count = len(pads)
+    fill = side_width - total_width
+    if fill < min_gap * (count + 1):
+        return False
+    between = math.floor(fill / (count + 1) / PAD_FILLER_WIDTH) * PAD_FILLER_WIDTH
+    edge = (fill - between * (count - 1)) / 2
+    scaled = edge / PAD_FILLER_WIDTH
+    return abs(scaled - round(scaled)) < 1e-6
+
+
+def die_side_for_pads(pad_groups, gap_sites):
+    min_gap = gap_sites * PAD_SITE_WIDTH
+    side_width = max(
+        [2 * CORE_MARGIN + 1 - 2 * PAD_CORNER_SIZE]
+        + [
+            sum(pad["width"] for pad in pads) + min_gap * (len(pads) + 1)
+            for pads in pad_groups
+        ]
     )
-    if not pads:
-        return 2 * PAD_CORNER_SIZE + 2 * PAD_SITE_WIDTH
     for _ in range(10000):
-        fill = side - 2 * PAD_CORNER_SIZE - total_width
-        gap = math.floor(fill / (len(pads) + 1) / PAD_SITE_WIDTH) * PAD_SITE_WIDTH
-        remainder = (fill - gap * (len(pads) - 1)) / 2
-        rounded = round(remainder / PAD_SITE_WIDTH) * PAD_SITE_WIDTH
-        if remainder >= 0 and abs(remainder - rounded) < 1e-6:
-            return int(round(side))
-        side += PAD_SITE_WIDTH
+        if all(padring_side_valid(side_width, pads, min_gap) for pads in pad_groups):
+            return int(round(side_width + 2 * PAD_CORNER_SIZE))
+        side_width += PAD_FILLER_WIDTH
     raise ValueError("Could not compute a pad-ring-compliant die area")
 
 
@@ -369,8 +446,8 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
     gap_sites = int(os.environ.get("ASIC_PAD_GAP", 2))
     horizontal_count = [side_pads[0], side_pads[2]]
     vertical_count = [side_pads[1], side_pads[3]]
-    die_width = max(die_side_for_pads(pads, gap_sites) for pads in horizontal_count)
-    die_height = max(die_side_for_pads(pads, gap_sites) for pads in vertical_count)
+    die_width = die_side_for_pads(horizontal_count, gap_sites)
+    die_height = die_side_for_pads(vertical_count, gap_sites)
     if die_width <= 2 * CORE_MARGIN or die_height <= 2 * CORE_MARGIN:
         print("Padframe generation skipped: die area is too small for the core.")
         return None
@@ -515,7 +592,23 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
     pad_config["DIE_AREA"] = die_area
     pad_config["CORE_AREA"] = core_area
     pad_config["RUN_LINTER"] = False
-    pad_config["PAD_LIBS"] = None
+    ignore_disconnected_modules = pad_config.get("IGNORE_DISCONNECTED_MODULES") or []
+    if isinstance(ignore_disconnected_modules, str):
+        ignore_disconnected_modules = [ignore_disconnected_modules]
+    ignore_disconnected_modules = list(ignore_disconnected_modules)
+    if "sky130_ef_io__gpiov2_pad" not in ignore_disconnected_modules:
+        ignore_disconnected_modules.append("sky130_ef_io__gpiov2_pad")
+    pad_config["IGNORE_DISCONNECTED_MODULES"] = ignore_disconnected_modules
+    pad_config["RUN_ANTENNA_REPAIR"] = False
+    write_pad_blackbox(asic_dir)
+    blackbox_model = "dir::sky130_ef_io__blackbox_ports.v"
+    verilog_models = pad_config.get("EXTRA_VERILOG_MODELS") or []
+    if isinstance(verilog_models, str):
+        verilog_models = [verilog_models]
+    verilog_models = list(verilog_models)
+    if blackbox_model not in verilog_models:
+        verilog_models.append(blackbox_model)
+    pad_config["EXTRA_VERILOG_MODELS"] = verilog_models
     for name, pads in zip(PAD_SIDE_NAMES, side_pads):
         pad_config[name] = [pad["instance"] for pad in pads]
 
