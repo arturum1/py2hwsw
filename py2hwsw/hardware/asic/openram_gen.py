@@ -201,6 +201,10 @@ def update_config(config_path, macros):
         return
     with open(config_path) as f:
         config = json.load(f)
+    # OPENRAM_RECIPES is an internal py2hwsw key, not a LibreLane variable:
+    # it is only used at setup time to write `openram_recipes.json`. Keep it
+    # out of the config that LibreLane validates.
+    config.pop("OPENRAM_RECIPES", None)
     if macros:
         config["MACROS"] = macros
         # Power pins of every OpenRAM macro are vccd1/vssd1; drive them from
@@ -245,7 +249,7 @@ def main():
                 "gds": [f"{name}/{name}.gds"],
                 "lef": [f"{name}/{name}.lef"],
                 "nl": [f"{name}/{name}.v"],
-                "lib": {"*": [f"{name}/{p}" for p in views["lib"].get("*", [])]},
+                "lib": {"*": [f"{name}/{os.path.basename(p)}" for p in views["lib"].get("*", [])]},
             }
         else:
             print(f"WARN: {name} missing gds/lef, skipped")
