@@ -82,8 +82,9 @@ SKY130_MACROS = {
     "sky130_sram_1kbyte_1rw1r_8x1024_8": {"addr_width": 10, "data_width": 8},
 }
 
-# Memory style: pdk (use PDK stock macros), openram (generate with OpenRAM), behavioral (use std cells)
-MEMORY_STYLE = os.environ.get("ASIC_MEM_STYLE", "pdk")
+# Memory style: pdk (use PDK stock macros), openram (generate custom macros
+# with stable OpenRAM for all RAMs; ROMs use standard cells), behavioral (std cells)
+MEMORY_STYLE = os.environ.get("ASIC_MEM_STYLE", "openram")
 
 
 def get_pdk_power_nets(pdk):
