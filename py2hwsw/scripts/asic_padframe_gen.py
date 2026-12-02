@@ -4,7 +4,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Generate a Sky130 pad-ring wrapper and its LibreLane Chip configuration."""
+"""Generate a pad-ring wrapper and its LibreLane Chip configuration."""
 
 import copy
 import json
@@ -13,14 +13,9 @@ import os
 import re
 import subprocess
 
-PAD_CELL = "sky130_ef_io__gpiov2_pad"
 PAD_SIDE_NAMES = ("PAD_SOUTH", "PAD_EAST", "PAD_NORTH", "PAD_WEST")
-PAD_SITE_WIDTH = 80
-PAD_FILLER_WIDTH = 1
-PAD_CORNER_SIZE = 200
-CORE_MARGIN = 400
 
-POWER_PADS = {
+SKY130_POWER_PADS = {
     "vccd": {
         "cell": "sky130_ef_io__vccd_lvc_clamped_pad",
         "pad_pin": "VCCD_PAD",
@@ -65,7 +60,7 @@ POWER_PADS = {
     },
 }
 
-COMMON_SUPPLIES = {
+SKY130_COMMON_SUPPLIES = {
     "AMUXBUS_A": "amuxbus_a",
     "AMUXBUS_B": "amuxbus_b",
     "VSSA": "vssa",
@@ -79,6 +74,87 @@ COMMON_SUPPLIES = {
     "VSSD": "VGND",
     "VSSIO_Q": "vssio",
 }
+
+IHP_POWER_PADS = {
+    "vdd": {"cell": "sg13g2_IOPadVdd", "width": 80},
+    "vss": {"cell": "sg13g2_IOPadVss", "width": 80},
+    "iovdd": {"cell": "sg13g2_IOPadIOVdd", "width": 80},
+    "iovss": {"cell": "sg13g2_IOPadIOVss", "width": 80},
+}
+
+PDK_PROFILES = {
+    "sky130": {
+        "pad_cell": "sky130_ef_io__gpiov2_pad",
+        "pad_cell_library": "sky130_ef_io",
+        "pad_width": 80,
+        "pad_site_width": 80,
+        "filler_width": 1,
+        "corner_size": 200,
+        "edge_spacing": 0,
+        "core_margin": 400,
+        "min_core_size": 1,
+        "power_pads": SKY130_POWER_PADS,
+        "common_supplies": SKY130_COMMON_SUPPLIES,
+        "supply_nets": ["VPWR", "VGND", "vddio", "vssio", "vdda", "vssa"],
+        "aux_nets": ["amuxbus_a", "amuxbus_b"],
+        "signal_pad_cells": {},
+        "signal_style": "sky130",
+        "power_pad_ports": True,
+        "connect_supplies": True,
+        "keep_power_pads": False,
+        "bondpads": True,
+        "place_io_terminals": [],
+        "blackbox": True,
+        "blackbox_filename": "sky130_ef_io__blackbox_ports.v",
+        "ignore_disconnected_modules": ["sky130_ef_io__gpiov2_pad"],
+    },
+    "ihp-sg13g2": {
+        "pad_cell": "sg13g2_IOPadInOut4mA",
+        "pad_cell_library": "sg13g2_io",
+        "pad_width": 80,
+        "pad_site_width": 1,
+        "filler_width": 1,
+        "corner_size": 180,
+        "edge_spacing": 140,
+        "core_margin": 400,
+        "min_core_size": 400,
+        "power_pads": IHP_POWER_PADS,
+        "common_supplies": {
+            "vdd": "VPWR",
+            "vss": "VGND",
+            "iovdd": "VPWR",
+            "iovss": "VGND",
+        },
+        "supply_nets": ["VPWR", "VGND"],
+        "aux_nets": [],
+        "signal_pad_cells": {
+            "input": "sg13g2_IOPadIn",
+            "output": "sg13g2_IOPadOut4mA",
+            "inout": "sg13g2_IOPadInOut4mA",
+        },
+        "signal_style": "ihp",
+        "power_pad_ports": False,
+        "connect_supplies": False,
+        "keep_power_pads": True,
+        "bondpads": False,
+        "place_io_terminals": [
+            "sg13g2_IOPadIn/pad",
+            "sg13g2_IOPadOut4mA/pad",
+            "sg13g2_IOPadInOut4mA/pad",
+        ],
+        "blackbox": False,
+        "blackbox_filename": "",
+        "ignore_disconnected_modules": [],
+    },
+}
+
+
+def get_pdk_profile(pdk):
+    if pdk.startswith("sky130"):
+        return PDK_PROFILES["sky130"]
+    if pdk.startswith("ihp-sg13g2"):
+        return PDK_PROFILES["ihp-sg13g2"]
+    return None
 
 
 def find_matching_paren(text, start):
@@ -244,12 +320,16 @@ def unique_name(base, used):
     return name
 
 
-def common_supply_connections(exclude=()):
-    return [(pin, net) for pin, net in COMMON_SUPPLIES.items() if pin not in exclude]
+def common_supply_connections(profile, exclude=()):
+    return [
+        (pin, net)
+        for pin, net in profile["common_supplies"].items()
+        if pin not in exclude
+    ]
 
 
-def write_pad_blackbox(asic_dir):
-    common = list(COMMON_SUPPLIES)
+def write_pad_blackbox(asic_dir, profile):
+    common = list(profile["common_supplies"])
     gpio_inputs = [
         "OUT",
         "OE_N",
@@ -299,16 +379,16 @@ def write_pad_blackbox(asic_dir):
     gpio_declarations.append("  input [2:0] DM;")
     gpio_declarations.extend(f"  output {pin};" for pin in gpio_outputs)
     gpio_declarations.extend(f"  inout {pin};" for pin in gpio_inouts)
-    add_module(PAD_CELL, gpio_ports, gpio_declarations)
+    add_module(profile["pad_cell"], gpio_ports, gpio_declarations)
 
-    for spec in POWER_PADS.values():
+    for spec in profile["power_pads"].values():
         ports = common.copy()
         ports.insert(ports.index(spec["core_pin"]) + 1, spec["pad_pin"])
         declarations = [f"  inout {pin};" for pin in ports]
         add_module(spec["cell"], ports, declarations)
 
     lines.append("`default_nettype wire")
-    path = os.path.join(asic_dir, "sky130_ef_io__blackbox_ports.v")
+    path = os.path.join(asic_dir, profile["blackbox_filename"])
     with open(path, "w") as file:
         file.write("\n".join(lines) + "\n")
     return path
@@ -318,36 +398,44 @@ def pad_connections(pin, net):
     return f".{pin}({net})" if net is not None else f".{pin}()"
 
 
-def padring_side_valid(side_width, pads, min_gap):
+def padring_side_valid(side_width, pads, min_gap, filler_width):
     total_width = sum(pad["width"] for pad in pads)
     count = len(pads)
     fill = side_width - total_width
     if fill < min_gap * (count + 1):
         return False
-    between = math.floor(fill / (count + 1) / PAD_FILLER_WIDTH) * PAD_FILLER_WIDTH
+    between = math.floor(fill / (count + 1) / filler_width) * filler_width
     edge = (fill - between * (count - 1)) / 2
-    scaled = edge / PAD_FILLER_WIDTH
+    scaled = edge / filler_width
     return abs(scaled - round(scaled)) < 1e-6
 
 
-def die_side_for_pads(pad_groups, gap_sites):
-    min_gap = gap_sites * PAD_SITE_WIDTH
+def die_side_for_pads(pad_groups, gap_sites, profile):
+    filler_width = profile["filler_width"]
+    corner_size = profile["corner_size"]
+    edge_spacing = profile["edge_spacing"]
+    core_margin = profile["core_margin"]
+    min_gap = gap_sites * profile["pad_site_width"]
     side_width = max(
-        [2 * CORE_MARGIN + 1 - 2 * PAD_CORNER_SIZE]
+        [2 * core_margin + profile["min_core_size"] - 2 * (corner_size + edge_spacing)]
         + [
             sum(pad["width"] for pad in pads) + min_gap * (len(pads) + 1)
             for pads in pad_groups
         ]
     )
     for _ in range(10000):
-        if all(padring_side_valid(side_width, pads, min_gap) for pads in pad_groups):
-            return int(round(side_width + 2 * PAD_CORNER_SIZE))
-        side_width += PAD_FILLER_WIDTH
+        if all(
+            padring_side_valid(side_width, pads, min_gap, filler_width)
+            for pads in pad_groups
+        ):
+            return int(round(side_width + 2 * (corner_size + edge_spacing)))
+        side_width += filler_width
     raise ValueError("Could not compute a pad-ring-compliant die area")
 
 
 def asic_padframe_gen(core, config, pdk="sky130A"):
-    if not pdk.startswith("sky130"):
+    profile = get_pdk_profile(pdk)
+    if profile is None:
         print(f"Padframe generation is not supported for PDK '{pdk}'.")
         return None
 
@@ -385,16 +473,17 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
         core_nets[port["name"]] = unique_name(port["name"] + "_core", used_names)
 
     power_ports = {}
-    for name in POWER_PADS:
-        power_ports[name] = unique_name(f"{name}_pad", used_names)
+    if profile["power_pad_ports"]:
+        for name in profile["power_pads"]:
+            power_ports[name] = unique_name(f"{name}_pad", used_names)
 
-    supply_nets = ["VPWR", "VGND", "vddio", "vssio", "vdda", "vssa"]
+    supply_nets = list(profile["supply_nets"])
     for net in supply_nets:
         if net in used_names:
             print(f"Padframe generation skipped: supply net '{net}' is already used.")
             return None
         used_names.add(net)
-    for net in ("amuxbus_a", "amuxbus_b"):
+    for net in profile["aux_nets"]:
         if net in used_names:
             print(f"Padframe generation skipped: net '{net}' is already used.")
             return None
@@ -403,6 +492,9 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
     signal_pads = []
     for port in ports:
         base = unique_name("pad_" + port["name"], used_names)
+        pad_cell = profile["signal_pad_cells"].get(
+            port["direction"], profile["pad_cell"]
+        )
         for bit in range(port["bit_width"]):
             instance = base if port["bit_width"] == 1 else f"{base}_{bit}"
             bit_index = port["low_bit"] + bit
@@ -419,8 +511,8 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
             signal_pads.append(
                 {
                     "instance": instance,
-                    "cell": PAD_CELL,
-                    "width": PAD_SITE_WIDTH,
+                    "cell": pad_cell,
+                    "width": profile["pad_width"],
                     "pad_net": pad_net,
                     "core_net": core_net,
                     "direction": port["direction"],
@@ -428,16 +520,16 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
             )
 
     power_pad_list = []
-    for name, spec in POWER_PADS.items():
-        power_pad_list.append(
-            {
-                "instance": unique_name("pad_" + name, used_names),
-                "cell": spec["cell"],
-                "width": spec["width"],
-                "spec": spec,
-                "pad_net": power_ports[name],
-            }
-        )
+    for name, spec in profile["power_pads"].items():
+        pad = {
+            "instance": unique_name("pad_" + name, used_names),
+            "cell": spec["cell"],
+            "width": spec["width"],
+            "spec": spec,
+        }
+        if profile["power_pad_ports"]:
+            pad["pad_net"] = power_ports[name]
+        power_pad_list.append(pad)
 
     side_pads = [list(group) for group in _split_pads(signal_pads, 4)]
     for index, pad in enumerate(power_pad_list):
@@ -446,9 +538,10 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
     gap_sites = int(os.environ.get("ASIC_PAD_GAP", 2))
     horizontal_count = [side_pads[0], side_pads[2]]
     vertical_count = [side_pads[1], side_pads[3]]
-    die_width = die_side_for_pads(horizontal_count, gap_sites)
-    die_height = die_side_for_pads(vertical_count, gap_sites)
-    if die_width <= 2 * CORE_MARGIN or die_height <= 2 * CORE_MARGIN:
+    die_width = die_side_for_pads(horizontal_count, gap_sites, profile)
+    die_height = die_side_for_pads(vertical_count, gap_sites, profile)
+    core_margin = profile["core_margin"]
+    if die_width <= 2 * core_margin or die_height <= 2 * core_margin:
         print("Padframe generation skipped: die area is too small for the core.")
         return None
 
@@ -464,10 +557,10 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
         ]
     else:
         core_area = [
-            CORE_MARGIN,
-            CORE_MARGIN,
-            die_area[2] - CORE_MARGIN,
-            die_area[3] - CORE_MARGIN,
+            core_margin,
+            core_margin,
+            die_area[2] - core_margin,
+            die_area[3] - core_margin,
         ]
 
     lines = [
@@ -488,16 +581,19 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
     else:
         lines.append(f"module {wrapper_name} (")
 
+    wrapper_ports = []
     for port in ports:
         width = f" {port['width']}" if port["width"] else ""
-        lines.append(f"   inout{width} {port['name']},")
-    for name, port_name in power_ports.items():
-        suffix = "" if name == list(power_ports)[-1] else ","
-        lines.append(f"   inout {port_name}{suffix}")
+        wrapper_ports.append(f"   inout{width} {port['name']}")
+    for port_name in power_ports.values():
+        wrapper_ports.append(f"   inout {port_name}")
+    for index, wrapper_port in enumerate(wrapper_ports):
+        comma = "" if index == len(wrapper_ports) - 1 else ","
+        lines.append(f"{wrapper_port}{comma}")
     lines.append(");")
     lines.append("")
 
-    for net in supply_nets + ["amuxbus_a", "amuxbus_b"]:
+    for net in supply_nets + profile["aux_nets"]:
         lines.append(f"   wire {net};")
     for port in ports:
         width = f" {port['width']}" if port["width"] else ""
@@ -520,50 +616,77 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
 
     for pad in power_pad_list:
         spec = pad["spec"]
-        connections = common_supply_connections(exclude=(spec["core_pin"],))
-        connections.extend(
-            [(spec["pad_pin"], pad["pad_net"]), (spec["core_pin"], spec["net"])]
-        )
-        lines.append(f"   {spec['cell']} {pad['instance']} (")
+        if profile["connect_supplies"] and profile["power_pad_ports"]:
+            connections = common_supply_connections(
+                profile, exclude=(spec["core_pin"],)
+            )
+            connections.extend(
+                [(spec["pad_pin"], pad["pad_net"]), (spec["core_pin"], spec["net"])]
+            )
+        elif profile["connect_supplies"]:
+            connections = common_supply_connections(profile)
+        else:
+            connections = []
+        keep = "(* keep *) " if profile["keep_power_pads"] else ""
+        lines.append(f"   {keep}{spec['cell']} {pad['instance']} (")
         for pin, net in connections:
             lines.append(f"      {pad_connections(pin, net)},")
-        lines[-1] = lines[-1][:-1]
+        if connections:
+            lines[-1] = lines[-1][:-1]
         lines.append("   );")
         lines.append("")
 
     for pad in signal_pads:
-        output_mode = pad["direction"] == "output"
-        connections = common_supply_connections()
-        connections.extend(
-            [
-                ("PAD", pad["pad_net"]),
-                ("IN", None if output_mode else pad["core_net"]),
-                ("OUT", pad["core_net"] if output_mode else "1'b0"),
-                ("OE_N", "1'b0" if output_mode else "1'b1"),
-                ("DM", "3'b110" if output_mode else "3'b001"),
-                ("INP_DIS", "1'b1" if output_mode else "1'b0"),
-                ("HLD_H_N", "1'b1"),
-                ("ENABLE_H", "1'b1"),
-                ("ENABLE_INP_H", "1'b0"),
-                ("ENABLE_VDDA_H", "1'b1"),
-                ("ENABLE_VSWITCH_H", "1'b0"),
-                ("ENABLE_VDDIO", "1'b1"),
-                ("IB_MODE_SEL", "1'b0"),
-                ("VTRIP_SEL", "1'b0"),
-                ("SLOW", "1'b0"),
-                ("HLD_OVR", "1'b0"),
-                ("ANALOG_EN", "1'b0"),
-                ("ANALOG_SEL", "1'b0"),
-                ("ANALOG_POL", "1'b0"),
-                ("PAD_A_NOESD_H", None),
-                ("PAD_A_ESD_0_H", None),
-                ("PAD_A_ESD_1_H", None),
-                ("IN_H", None),
-                ("TIE_HI_ESD", None),
-                ("TIE_LO_ESD", None),
-            ]
-        )
-        lines.append(f"   {PAD_CELL} {pad['instance']} (")
+        if profile["signal_style"] == "ihp":
+            connections = []
+            if profile["connect_supplies"]:
+                connections.extend(common_supply_connections(profile))
+            connections.append(("pad", pad["pad_net"]))
+            if pad["direction"] == "output":
+                connections.append(("c2p", pad["core_net"]))
+            elif pad["direction"] == "input":
+                connections.append(("p2c", pad["core_net"]))
+            else:
+                connections.extend(
+                    [
+                        ("c2p", pad["core_net"]),
+                        ("c2p_en", "1'b0"),
+                        ("p2c", pad["core_net"]),
+                    ]
+                )
+        else:
+            output_mode = pad["direction"] == "output"
+            connections = common_supply_connections(profile)
+            connections.extend(
+                [
+                    ("PAD", pad["pad_net"]),
+                    ("IN", None if output_mode else pad["core_net"]),
+                    ("OUT", pad["core_net"] if output_mode else "1'b0"),
+                    ("OE_N", "1'b0" if output_mode else "1'b1"),
+                    ("DM", "3'b110" if output_mode else "3'b001"),
+                    ("INP_DIS", "1'b1" if output_mode else "1'b0"),
+                    ("HLD_H_N", "1'b1"),
+                    ("ENABLE_H", "1'b1"),
+                    ("ENABLE_INP_H", "1'b0"),
+                    ("ENABLE_VDDA_H", "1'b1"),
+                    ("ENABLE_VSWITCH_H", "1'b0"),
+                    ("ENABLE_VDDIO", "1'b1"),
+                    ("IB_MODE_SEL", "1'b0"),
+                    ("VTRIP_SEL", "1'b0"),
+                    ("SLOW", "1'b0"),
+                    ("HLD_OVR", "1'b0"),
+                    ("ANALOG_EN", "1'b0"),
+                    ("ANALOG_SEL", "1'b0"),
+                    ("ANALOG_POL", "1'b0"),
+                    ("PAD_A_NOESD_H", None),
+                    ("PAD_A_ESD_0_H", None),
+                    ("PAD_A_ESD_1_H", None),
+                    ("IN_H", None),
+                    ("TIE_HI_ESD", None),
+                    ("TIE_LO_ESD", None),
+                ]
+            )
+        lines.append(f"   {pad['cell']} {pad['instance']} (")
         for pin, net in connections:
             lines.append(f"      {pad_connections(pin, net)},")
         lines[-1] = lines[-1][:-1]
@@ -587,7 +710,11 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
     pad_config = copy.deepcopy(config)
     pad_config["DESIGN_NAME"] = wrapper_name
     pad_config["IO_DELAY_CONSTRAINT"] = 20
-    pad_config["PAD_CELL_LIBRARY"] = "sky130_ef_io"
+    pad_config["PAD_CELL_LIBRARY"] = profile["pad_cell_library"]
+    if not profile["bondpads"]:
+        pad_config["PAD_BONDPAD_NAME"] = None
+    if profile["place_io_terminals"]:
+        pad_config["PAD_PLACE_IO_TERMINALS"] = profile["place_io_terminals"]
     pad_config["FP_SIZING"] = "absolute"
     pad_config["DIE_AREA"] = die_area
     pad_config["CORE_AREA"] = core_area
@@ -596,19 +723,21 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
     if isinstance(ignore_disconnected_modules, str):
         ignore_disconnected_modules = [ignore_disconnected_modules]
     ignore_disconnected_modules = list(ignore_disconnected_modules)
-    if "sky130_ef_io__gpiov2_pad" not in ignore_disconnected_modules:
-        ignore_disconnected_modules.append("sky130_ef_io__gpiov2_pad")
+    for module in profile["ignore_disconnected_modules"]:
+        if module not in ignore_disconnected_modules:
+            ignore_disconnected_modules.append(module)
     pad_config["IGNORE_DISCONNECTED_MODULES"] = ignore_disconnected_modules
     pad_config["RUN_ANTENNA_REPAIR"] = False
-    write_pad_blackbox(asic_dir)
-    blackbox_model = "dir::sky130_ef_io__blackbox_ports.v"
-    verilog_models = pad_config.get("EXTRA_VERILOG_MODELS") or []
-    if isinstance(verilog_models, str):
-        verilog_models = [verilog_models]
-    verilog_models = list(verilog_models)
-    if blackbox_model not in verilog_models:
-        verilog_models.append(blackbox_model)
-    pad_config["EXTRA_VERILOG_MODELS"] = verilog_models
+    if profile["blackbox"]:
+        write_pad_blackbox(asic_dir, profile)
+        blackbox_model = f"dir::{profile['blackbox_filename']}"
+        verilog_models = pad_config.get("EXTRA_VERILOG_MODELS") or []
+        if isinstance(verilog_models, str):
+            verilog_models = [verilog_models]
+        verilog_models = list(verilog_models)
+        if blackbox_model not in verilog_models:
+            verilog_models.append(blackbox_model)
+        pad_config["EXTRA_VERILOG_MODELS"] = verilog_models
     for name, pads in zip(PAD_SIDE_NAMES, side_pads):
         pad_config[name] = [pad["instance"] for pad in pads]
 

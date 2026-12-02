@@ -76,7 +76,7 @@ endif
 all: sim-test
 
 setup:
-	nix-shell --run "py2hwsw $(CORE) setup --build_dir '$(BUILD_DIR)' --py_params '$(SETUP_PY_PARAMS)' $(SETUP_ARGS)"
+	ASIC_PDK='$(ASIC_PDK)' nix-shell --run "py2hwsw $(CORE) setup --build_dir '$(BUILD_DIR)' --py_params '$(SETUP_PY_PARAMS)' $(SETUP_ARGS)"
 
 sim-build: clean setup
 	nix-shell --run "make -C $(BUILD_DIR) sim-build"

@@ -22,7 +22,7 @@ from iob_colors import ENDC, FAIL, INFO, OK, WARNING
 PDK_POWER_NETS = {
     "sky130": (["VPWR"], ["VGND"]),
     "gf180mcu": (["VDD"], ["VSS"]),
-    "ihp-sg13g2": (["VDD"], ["VSS"]),
+    "ihp-sg13g2": (["VPWR"], ["VGND"]),
 }
 
 # Port names that look like a clock input, for example 'clk_i' or 'wb_clk_i'

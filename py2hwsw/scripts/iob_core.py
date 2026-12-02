@@ -352,7 +352,8 @@ class iob_core(iob_module, iob_instance):
         if self.is_top_module:
             try:
                 from asic_config_gen import asic_config_gen
-                asic_config_gen(self)
+
+                asic_config_gen(self, pdk=os.environ.get("ASIC_PDK", "sky130A"))
             except Exception as e:
                 import traceback
                 print(f"{iob_colors.WARNING} ASIC config generation failed: {e}{iob_colors.ENDC}")
