@@ -136,6 +136,7 @@ PDK_PROFILES = {
         "power_pad_ports": False,
         "connect_supplies": False,
         "keep_power_pads": True,
+        "keep_io_pads": True,
         "bondpads": False,
         "place_io_terminals": [
             "sg13g2_IOPadIn/pad",
@@ -144,7 +145,7 @@ PDK_PROFILES = {
         ],
         "blackbox": False,
         "blackbox_filename": "",
-        "ignore_disconnected_modules": [],
+        "ignore_disconnected_modules": ["sg13g2_IOPadIn", "sg13g2_IOPadOut4mA", "sg13g2_IOPadInOut4mA"],
     },
 }
 
@@ -686,7 +687,8 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
                     ("TIE_LO_ESD", None),
                 ]
             )
-        lines.append(f"   {pad['cell']} {pad['instance']} (")
+        keep = "(* keep *) " if profile.get("keep_io_pads") else ""
+        lines.append(f"   {keep}{pad["cell"]} {pad["instance"]} (")
         for pin, net in connections:
             lines.append(f"      {pad_connections(pin, net)},")
         lines[-1] = lines[-1][:-1]
