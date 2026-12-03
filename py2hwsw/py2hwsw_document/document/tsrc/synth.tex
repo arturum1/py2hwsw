@@ -2,11 +2,165 @@
 %
 % SPDX-License-Identifier: GPL-3.0-only
 
-To synthesize a core for an Application-Specific Integrated Circuit (ASIC) using Py2HWSW, you can use the \texttt{make syn-build} command in the generated build directory. This command will run the ASIC synthesis tool, Cadence Genus or Yosys, to generate a netlist for the specified ASIC process.
+To implement a core for an Application-Specific Integrated Circuit (ASIC) using Py2HWSW, you can use the LibreLane open-source RTL-to-GDSII flow. Py2HWSW generates the necessary configuration and wrapper files, then invokes LibreLane to perform synthesis, placement, routing, and physical verification.
 
-Before running the \texttt{make syn-build} command, you'll need to specify the ASIC synthesizer that you want to use. You can do this by setting the \texttt{SYNTHESIZER} environment variable or by passing it as a command-line argument. The supported values are \texttt{yosys} (the default) and \texttt{genus}. The target ASIC process is selected with the \texttt{NODE} variable, which defaults to \texttt{umc130}.
+The ASIC flow is accessed via the \texttt{make} targets in the generated build directory's \texttt{hardware/asic/} folder, or via the top-level \texttt{Makefile} in \texttt{py2hwsw/lib/}.
 
-For example, to synthesize the core with yosys, you can run the command \texttt{make syn-build SYNTHESIZER=yosys}. This will generate a netlist that can be used as input for further ASIC design and verification tools, such as place and route, static timing analysis, and physical verification.
+\subsection{Prerequisites}
+\label{sec:asic_prereqs}
 
-Py2HWSW supports a range of ASIC processes and libraries, and provides a set of pre-configured process files that make it easy to get started with ASIC synthesis. By using Py2HWSW to synthesize your cores, you can take advantage of the high performance and low power consumption of ASICs, while minimizing the complexity and effort required to develop and deploy your designs.
-The synthesis tools and the supported technology nodes are in the subdirectories of the Py2HWSW repository syn folder \url{https://github.com/IObundle/py2hwsw/tree/main/py2hwsw/hardware/syn}: \texttt{genus} and \texttt{yosys} hold the tool scripts, while \texttt{umc130} and the \texttt{tsmc\_*} directories hold the process setup files.
+\begin{itemize}
+  \item A supported Process Design Kit (PDK). Currently supported:
+    \begin{itemize}
+      \item \texttt{sky130A} (SkyWater 130nm) — default
+      \item \texttt{ihp-sg13g2} (IHP SG13G2 130nm)
+      \item \texttt{gf180mcuD} (GlobalFoundries 180nm MCU)
+    \end{itemize}
+  \item The PDK must be installed and available via \texttt{PDK\_ROOT} (e.g., \texttt{export PDK\_ROOT=/path/to/pdks}).
+  \item Nix (for the LibreLane environment) — provided by the Py2HWSW \texttt{nix-shell}.
+\end{itemize}
+
+\subsection{Padframe vs. Padless}
+\label{sec:asic_padframe}
+
+Py2HWSW supports two ASIC implementation modes:
+
+\begin{description}
+  \item[\texttt{ASIC\_PADFRAME=1} (default)] — Wraps the core in an I/O pad ring. Generates a top-level design named \texttt{<core>_pads} that includes the core, I/O pads, power pads, corner pads, and a padframe configuration (\texttt{config\_padframe.json}). This is the ``chip'' flow in LibreLane.
+  \item[\texttt{ASIC\_PADFRAME=0}] — Implements the core without a pad ring (``classic'' flow in LibreLane). Generates \texttt{config.json} for the bare core. Useful for hierarchical integration or when the pad ring is added at a higher level.
+\end{description}
+
+The mode is selected at setup time via the \texttt{ASIC\_PADFRAME} variable (or \texttt{--py\_params 'asic_padframe=1'}).
+
+\subsection{Supported PDKs and Padframe Profiles}
+\label{sec:asic_pdk_profiles}
+
+Py2HWSW uses a PDK profile system to configure the padframe for each technology:
+
+\begin{description}
+  \item[Sky130 (\texttt{sky130*})] — Uses \texttt{sky130\_ef\_io} pad cells. Supports bidirectional GPIOs, dedicated power/ground pads, and common analog supplies (VCCHIB, VDDA, VSSA, etc.). Bond pads are enabled by default.
+  \item[IHP SG13G2 (\texttt{ihp-sg13g2})] — Uses \texttt{sg13g2\_io} pad cells. Supports input, output (4mA), and bidirectional pads. Power pads (VPWR/VGND) are marked with \texttt{(* keep *)} to prevent synthesis removal. Bond pads are disabled (no \texttt{bondpad\_70x70} in PDK). IO terminal placement is configured via \texttt{PAD\_PLACE\_IO\_TERMINALS}.
+  \item[GF180MCU (\texttt{gf180mcu*})] — Profile to be added; currently falls back to Sky130-like defaults.
+\end{description}
+
+The PDK is selected via the \texttt{ASIC\_PDK} environment variable or Makefile variable (default: \texttt{sky130A}).
+
+\subsection{Quick Start: IHP SG13G2 Padframe}
+\label{sec:asic_quickstart_ihp}
+
+\begin{lstlisting}[language=bash]
+# From py2hwsw/lib/
+export PDK_ROOT=/path/to/pdks
+make setup CORE=iob_edge_detect BUILD_DIR=build_ihp_padframe ASIC_PDK=ihp-sg13g2 ASIC_PADFRAME=1
+make -C build_ihp_padframe/hardware/asic asic-build ASIC_PDK=ihp-sg13g2 ASIC_PADFRAME=1
+\end{lstlisting}
+
+This runs the full RTL-to-GDSII flow with padframe. Key outputs in \texttt{build_ihp_padframe/hardware/asic/runs/<design>/final/}:
+\begin{itemize}
+  \item \texttt{gds/<design>.gds} — Final GDSII
+  \item \texttt{def/<design>.def} — Final DEF
+  \item \texttt{pnl/<design>.pnl.v} — Post-layout netlist
+  \item \texttt{metrics.json} — Area, power, timing metrics
+\end{itemize}
+
+\subsection{Quick Start: Sky130 Padless}
+\label{sec:asic_quickstart_sky130_nopad}
+
+\begin{lstlisting}[language=bash]
+# From py2hwsw/lib/
+export PDK_ROOT=/path/to/pdks
+make setup CORE=iob_edge_detect BUILD_DIR=build_sky130_nopad ASIC_PDK=sky130A ASIC_PADFRAME=0
+make -C build_sky130_nopad/hardware/asic build ASIC_PDK=sky130A ASIC_PADFRAME=0
+\end{lstlisting}
+
+This implements the bare core (no I/O pads) using the LibreLane ``classic'' flow.
+
+\subsection{Build Targets}
+\label{sec:asic_targets}
+
+From the build directory's \texttt{hardware/asic/}:
+
+\begin{description}
+  \item[\texttt{make build ASIC\_PDK=<pdk> ASIC\_PADFRAME=<0|1>}] — Full RTL-to-GDSII implementation
+  \item[\texttt{make drc ASIC\_PDK=<pdk> ASIC\_PADFRAME=<0|1>}] — Run KLayout DRC (and Magic DRC if enabled)
+  \item[\texttt{make lvs ASIC\_PDK=<pdk> ASIC\_PADFRAME=<0|1>}] — Run Netgen LVS
+  \item[\texttt{make sta ASIC\_PDK=<pdk> ASIC\_PADFRAME=<0|1>}] — Run post-PnR STA
+  \item[\texttt{make gui ASIC\_PDK=<pdk> ASIC\_PADFRAME=<0|1>}] — Open OpenInklayout GUI on last run
+  \item[\texttt{make sim-build ASIC\_PDK=<pdk> ASIC\_PADFRAME=0}] — Build gate-level simulation netlist (padless only)
+  \item[\texttt{make sim-run ASIC\_PDK=<pdk> ASIC\_PADFRAME=0}] — Run gate-level simulation
+\end{description}
+
+From \texttt{py2hwsw/lib/} (convenience targets):
+\begin{description}
+  \item[\texttt{make asic-build CORE=<core> BUILD_DIR=<dir> ASIC\_PDK=<pdk> ASIC\_PADFRAME=<0|1>}] — Clean setup + full build
+  \item[\texttt{make asic-drc ...}] — DRC on existing build
+  \item[\texttt{make asic-lvs ...}] — LVS on existing build
+  \item[\texttt{make asic-padless-build CORE=<core> BUILD_DIR=<dir> ASIC\_PDK=<pdk>}] — Shortcut for \texttt{ASIC\_PADFRAME=0}
+\end{description}
+
+\subsection{Configuration Overrides}
+\label{sec:asic_overrides}
+
+Additional LibreLane configuration variables can be passed via \texttt{ASIC\_EXTRA\_FLAGS} (Makefile) or \texttt{--py\_params} (setup):
+
+\begin{lstlisting}[language=bash]
+# Reduce core utilization for small designs (IHP default: 20)
+make build ASIC_EXTRA_FLAGS="-c FP_CORE_UTIL=20"
+
+# Override PDN strap offset (IHP default: 4)
+make build ASIC_EXTRA_FLAGS="-c PDN_VOFFSET=6 -c PDN_HOFFSET=6"
+\end{lstlisting}
+
+IHP-specific defaults are encoded in \texttt{asic\_config\_gen.py} (\texttt{PDK\_PDN\_DEFAULTS}):
+\begin{itemize}
+  \item \texttt{PDN\_VOFFSET=4}, \texttt{PDN\_HOFFSET=4} (vs. PDK default 13.6)
+  \item \texttt{FP\_CORE\_UTIL=20} (vs. default 40)
+\end{itemize}
+
+\subsection{Known Issues}
+\label{sec:asic_known_issues}
+
+\begin{itemize}
+  \item \textbf{Sky130 padframe DRC}: The upstream LibreLane 3.0.3 Sky130 padframe configuration has known DRC violations in the I/O ring. This is an upstream issue, not a Py2HWSW bug. Padless Sky130 flow is clean.
+  \item \textbf{Magic DRC runtime}: On large designs with heavy fill, Magic DRC (step 61) can take $>1$ hour. KLayout DRC is faster and runs first.
+  \item \textbf{IHP simulation}: Gate-level ASIC simulation (\texttt{asic-sim}) is not yet implemented for IHP (missing \texttt{sim.mk}).
+  \item \textbf{iob\_system\_linux}: Too large for CI; excluded from automated tests.
+\end{itemize}
+
+\subsection{Example: iob\_edge\_detect on IHP SG13G2}
+\label{sec:asic_example_ihp}
+
+\begin{lstlisting}[language=bash]
+# Padframe (with I/O pads)
+cd py2hwsw/lib
+export PDK_ROOT=/mnt/ssd_1tb/tmp/opencode/pdk-ihp
+make setup CORE=iob_edge_detect BUILD_DIR=build_ihp_padframe ASIC_PDK=ihp-sg13g2 ASIC_PADFRAME=1
+make -C build_ihp_padframe/hardware/asic asic-build ASIC_PDK=ihp-sg13g2 ASIC_PADFRAME=1
+
+# Padless (core only)
+make setup CORE=iob_edge_detect BUILD_DIR=build_ihp_padless ASIC_PDK=ihp-sg13g2 ASIC_PADFRAME=0
+make -C build_ihp_padless/hardware/asic build ASIC_PDK=ihp-sg13g2 ASIC_PADFRAME=0
+\end{lstlisting}
+
+Both flows complete with \textbf{DRC clean (0 violations)}, \textbf{LVS clean (circuits match)}, and \textbf{no timing violations} on the \texttt{iob\_edge\_detect} core.
+
+\subsection{Adding a New PDK Profile}
+\label{sec:asic_new_pdk}
+
+To add support for a new PDK, edit \texttt{py2hwsw/scripts/asic\_padframe\_gen.py}:
+
+\begin{enumerate}
+  \item Add a new entry to \texttt{PDK\_PROFILES} dict with:
+    \begin{itemize}
+      \item \texttt{pad\_cell}, \texttt{pad\_cell\_library}, \texttt{pad\_width}, \texttt{pad\_site\_width}
+      \item \texttt{power\_pads}, \texttt{common\_supplies}, \texttt{supply\_nets}
+      \item \texttt{signal\_pad\_cells} (input/output/inout)
+      \item \texttt{connect\_supplies}, \texttt{keep\_power\_pads}, \texttt{bondpads}
+      \item \texttt{place\_io\_terminals} list
+    \end{itemize}
+  \item Add power nets to \texttt{PDK\_POWER\_NETS} in \texttt{asic\_config\_gen.py}
+  \item Add PDN defaults to \texttt{PDK\_PDN\_DEFAULTS} if needed
+  \item Update \texttt{get\_pdk\_profile()} to map PDK variant names
+\end{enumerate}
+
+See the \texttt{ihp-sg13g2} profile for a complete reference.

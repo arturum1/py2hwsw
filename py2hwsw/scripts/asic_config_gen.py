@@ -31,6 +31,11 @@ PDK_POWER_NETS = {
 # "Insufficient width" errors on small designs because the core area
 # grid is too small to accommodate the straps at that offset.
 PDK_PDN_DEFAULTS = {
+    "sky130": {
+        "PDN_VOFFSET": 4,
+        "PDN_HOFFSET": 4,
+        "FP_CORE_UTIL": 20,
+    },
     "ihp-sg13g2": {
         "PDN_VOFFSET": 4,
         "PDN_HOFFSET": 4,
