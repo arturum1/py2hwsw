@@ -129,17 +129,29 @@ using it.
 A hardware module can be implemented from RTL to GDSII with the
 [LibreLane](https://github.com/librelane/librelane) flow in
 `py2hwsw/hardware/asic`. The PDK must be installed manually once, before the
-first run:
+first run.
 
+**Sky130A (SkyWater 130nm)**
 ```bash
 nix-shell --run "ciel fetch --pdk sky130A 8afc8346a57fe1ab7934ba5a6056ea8b43078e71"
 nix-shell --run "ciel enable --pdk sky130A 8afc8346a57fe1ab7934ba5a6056ea8b43078e71"
 ```
 
+**IHP SG13G2 (130nm)**
+```bash
+nix-shell --run "ciel fetch --pdk ihp-sg13g2 c4b8b4e5e7a05f375cca3815d51b3a37721fbf5c"
+nix-shell --run "ciel enable --pdk ihp-sg13g2 c4b8b4e5e7a05f375cca3815d51b3a37721fbf5c"
+```
+
+Other PDK versions can be found in `pdk_hashes.yaml` inside the `librelane`
+package.
+
 Then run the flow from the `py2hwsw/lib` directory:
 
 ```bash
-nix-shell --run "make asic-build CORE=module_name BUILD_DIR=build_name"
+nix-shell --run "make asic-build CORE=module_name BUILD_DIR=build_name ASIC_PDK=sky130A"
+# or
+nix-shell --run "make asic-build CORE=module_name BUILD_DIR=build_name ASIC_PDK=ihp-sg13g2"
 ```
 
 For the `iob_system` SoC, the ASIC wrapper is enabled by default and the
@@ -154,6 +166,29 @@ The results are stored in
 [`py2hwsw/hardware/asic/README.md`](../hardware/asic/README.md) for the
 remaining targets (`asic-drc`, `asic-lvs`, `asic-sta`, `asic-gui`, `asic-sim`,
 `asic-report`), the configuration options, and the memory hard-macro mapping.
+
+### Padframe vs Padless
+
+By default (`ASIC_PADFRAME=1`), the core is wrapped in an I/O pad ring
+(`chip` flow). Set `ASIC_PADFRAME=0` for a padless implementation (`classic`
+flow):
+
+```bash
+# Padframe (with I/O pads)
+make asic-build CORE=iob_edge_detect BUILD_DIR=build_ihp_padframe ASIC_PDK=ihp-sg13g2 ASIC_PADFRAME=1
+
+# Padless (core only)
+make asic-build CORE=iob_edge_detect BUILD_DIR=build_ihp_padless ASIC_PDK=ihp-sg13g2 ASIC_PADFRAME=0
+```
+
+### Supported PDKs and Pad Profiles
+
+| Feature | Sky130 (`sky130*`) | IHP SG13G2 (`ihp-sg13g2`) |
+|---------|-------------------|---------------------------|
+| Pad cell library | `sky130_ef_io` | `sg13g2_io` |
+| Signal pads | `sky130_ef_io__gpiov2_pad` (bidirectional) | `sg13g2_IOPadIn` / `sg13g2_IOPadOut4mA` / `sg13g2_IOPadInOut4mA` |
+| Power pads | Dedicated (connected to pins) | `(* keep *)` no pins, VPWR/VGND only |
+| Bond pads | Enabled | Disabled (no bondpad in PDK) |
 
 ## Export Cores for FuseSoC
 
@@ -201,7 +236,7 @@ To use these pre-built cores in FuseSoC, extract the compressed tar.gz files to 
 To build the Py2HWSW User Guide, run the following command:
 
 ```bash
-make py2-doc-buid
+make py2-doc-build
 ```
 
 ## Code Style
