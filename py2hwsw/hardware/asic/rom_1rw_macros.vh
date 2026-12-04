@@ -9,8 +9,6 @@ begin : g_behavioral
         .clk  (clk),
         .en   (en),
         .addr (addr),
-        .dout (dout),
-        .VPWR(VPWR),
-        .VGND(VGND)
+        .dout (dout)
     );
 end

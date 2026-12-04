@@ -64,8 +64,6 @@ def setup(py_params_dict):
                 "verilog_code": """
     generate
         if (MEM_ASIC) begin : g_asic
-            wire VPWR;
-            wire VGND;
             rom_1rw_wrapper #(
                 .ADDR_WIDTH(ADDR_W),
                 .DATA_WIDTH(DATA_W),
@@ -75,9 +73,7 @@ def setup(py_params_dict):
                 .clk  (clk_i),
                 .en   (en_i),
                 .addr (addr_i),
-                .dout (r_data_o),
-                .VPWR(VPWR),
-                .VGND(VGND)
+                .dout (r_data_o)
             );
         end else begin : g_behavioral
             localparam INIT_RAM = (MEM_INIT_FILE_INT != "none.hex") ? 1 : 0;

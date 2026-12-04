@@ -80,8 +80,6 @@ def setup(py_params_dict):
         if (MEM_ASIC) begin : g_asic
             // ASIC hard macro wrapper (sky130 1RW+1R SRAM with byte enable)
             // Map write port -> Port 0 (RW), read port -> Port 1 (R)
-            wire VPWR;
-            wire VGND;
             sram_1rw1r_wrapper #(
                 .ADDR_WIDTH(ADDR_W),
                 .DATA_WIDTH(DATA_W),
@@ -99,9 +97,7 @@ def setup(py_params_dict):
                 // Port 1 (R): used for read operations
                 .csb1(~r_en_i),
                 .addr1(r_addr_i),
-                .dout1(r_data_o),
-                .VPWR(VPWR),
-                .VGND(VGND)
+                .dout1(r_data_o)
             );
         end else begin : g_behavioral
             genvar i;

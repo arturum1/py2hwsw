@@ -58,10 +58,7 @@ module sram_1rw1r_wrapper #(
     // Port 1: R
     input  logic                    csb1,
     input  logic [ADDR_WIDTH-1:0]   addr1,
-    output logic [DATA_WIDTH-1:0]   dout1,
-    // Power
-    inout VPWR,
-    inout VGND
+    output logic [DATA_WIDTH-1:0]   dout1
 );
 
     generate

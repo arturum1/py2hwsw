@@ -250,6 +250,8 @@ pkgs.mkShell {
     export PYTHONPATH=${pythonEnv}/${pythonEnv.sitePackages}
     export PDK_ROOT="''${PDK_ROOT:-$HOME/.ciel}"
     export DRCLVS_HOME="''${DRCLVS_HOME:-not-found}"
-    export OPENRAM_TECH=/home/artur/iobundle/py2hwsw/lib/openram_tech/sky130
+    # OPENRAM_HOME/OPENRAM_TECH/OPENRAM_SRC are exported by the OpenRAM
+    # derivation's setup-hook (see scripts/openram.nix). Do not override them
+    # here with a checkout-specific path.
   '';
 }

@@ -34,10 +34,8 @@ module rom_1rw_wrapper #(
 ) (
     input  logic                    clk,
     input  logic                    en,
-    input  logic [ADDR_WIDTH-1:0] addr,
-    output logic [DATA_WIDTH-1:0] dout,
-    inout VPWR,
-    inout VGND
+    input  logic [ADDR_WIDTH-1:0]   addr,
+    output logic [DATA_WIDTH-1:0]   dout
 );
     generate
         if (SIMULATION) begin : gen_sim
