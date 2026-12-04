@@ -150,8 +150,10 @@ def write_sram_include(recipes, macros, out_dir):
     for idx, r in enumerate(sram):
         addr_w = int(round(math.log2(r["num_words"])))
         data_w = r["word_size"]
-        ws = r.get("write_size", data_w)
-        cond = f"(ADDR_WIDTH == {addr_w}) && (DATA_WIDTH == {data_w}) && (WRITE_SIZE == {ws})"
+        # Match geometry only. Byte-enable memories (WRITE_SIZE=8) reuse the
+        # full-word macro for the same geometry; byte strobes are ignored,
+        # which is acceptable for an area estimate.
+        cond = f"(ADDR_WIDTH == {addr_w}) && (DATA_WIDTH == {data_w})"
         kw = "if" if idx == 0 else "else if"
         out.append(f"    {kw} ({cond}) begin : g_macro_{idx}\n")
         out.append(instantiate(r))
