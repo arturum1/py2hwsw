@@ -21,17 +21,58 @@ import glob
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 
-OPENRAM_HOME = os.environ.get("OPENRAM_HOME") or os.path.abspath(
-    os.environ.get("OPENRAM_SRC", "none") + "/compiler"
+# Resolve the OpenRAM installation from the environment. The Nix derivation
+# exports OPENRAM_SRC, OPENRAM_HOME and OPENRAM_TECH through its setup-hook;
+# never fall back to a path that happens to exist in one developer's checkout.
+OPENRAM_SRC = os.environ.get("OPENRAM_SRC")
+OPENRAM_HOME = os.environ.get("OPENRAM_HOME") or (
+    os.path.join(OPENRAM_SRC, "compiler") if OPENRAM_SRC else None
 )
-SRAM_COMPILER = os.path.join(
-    os.path.dirname(OPENRAM_HOME.rstrip("/")), "sram_compiler.py"
-)
-if not os.path.isfile(SRAM_COMPILER):
-    SRAM_COMPILER = os.environ.get("OPENRAM_SRAM_COMPILER", "sram_compiler")
+OPENRAM_TECH = os.environ.get("OPENRAM_TECH")
+
+SRAM_COMPILER = os.environ.get("OPENRAM_SRAM_COMPILER")
+if not SRAM_COMPILER and OPENRAM_SRC:
+    candidate = os.path.join(OPENRAM_SRC, "sram_compiler.py")
+    if os.path.isfile(candidate):
+        SRAM_COMPILER = candidate
+if not SRAM_COMPILER and OPENRAM_HOME:
+    candidate = os.path.join(
+        os.path.dirname(OPENRAM_HOME.rstrip("/")), "sram_compiler.py"
+    )
+    if os.path.isfile(candidate):
+        SRAM_COMPILER = candidate
+if not SRAM_COMPILER:
+    SRAM_COMPILER = shutil.which("sram_compiler")
+
+
+def check_openram_env():
+    """Fail loudly if the OpenRAM installation cannot be used."""
+    missing = []
+    if not OPENRAM_HOME or not os.path.isdir(OPENRAM_HOME):
+        missing.append("OPENRAM_HOME")
+    if not OPENRAM_TECH or not os.path.isdir(OPENRAM_TECH):
+        missing.append("OPENRAM_TECH")
+    if not SRAM_COMPILER or not os.path.isfile(SRAM_COMPILER):
+        missing.append("sram_compiler")
+    if missing:
+        raise RuntimeError(
+            "OpenRAM environment is incomplete (missing: "
+            + ", ".join(missing)
+            + "). Enter the py2hwsw nix-shell so that the OpenRAM setup-hook "
+            "exports OPENRAM_HOME/OPENRAM_TECH, or set OPENRAM_SRC."
+        )
+
+
+def compiler_command(config_path):
+    """Build the command that runs the OpenRAM compiler."""
+    if SRAM_COMPILER.endswith(".py"):
+        return [sys.executable, SRAM_COMPILER, config_path]
+    return [SRAM_COMPILER, config_path]
+
 
 
 def dedupe(recipes):
@@ -49,6 +90,7 @@ def dedupe(recipes):
 
 def generate_macro(recipe, out_dir):
     """Generate one SRAM macro into <out_dir>/<name>/. Returns its views."""
+    check_openram_env()
     name = recipe["name"]
     # Absolute path: the OpenRAM compiler is run with cwd=macro_dir, so the
     # output_path and config file path must be absolute to avoid double-prefixing.
@@ -76,18 +118,24 @@ def generate_macro(recipe, out_dir):
         f.write("num_r_ports = 1\n")
         f.write("num_w_ports = 0\n")
         f.write('tech_name = "sky130"\n')
-        f.write("nominal_corner_only = True\n")
+        nominal_only = os.environ.get("OPENRAM_NOMINAL_ONLY", "1") != "0"
+        f.write(f"nominal_corner_only = {nominal_only}\n")
         f.write("use_nix = False\n")
         f.write('route_supplies = "ring"\n')
-        # LVS/DRC are not required for area estimation; skip them to keep the
-        # full multi-macro generation fast. The cells come from the verified
-        # sky130_fd_bd_sram library.
-        f.write("check_lvsdrc = False\n")
+        # DRC/LVS of the macros is optional and slow. It is off during
+        # exploration and must be turned on (OPENRAM_CHECK_LVSDCR=1) before
+        # signoff, so that macro-level violations are caught.
+        check_lvsdrc = os.environ.get("OPENRAM_CHECK_LVSDCR", "0") != "0"
+        f.write(f"check_lvsdrc = {check_lvsdrc}\n")
         f.write("uniquify = True\n")
 
-    print(f"  -> generating {name} ({recipe['num_words']}x{recipe['word_size']})")
+    print(
+        f"  -> generating {name} "
+        f"({recipe['num_words']}x{recipe['word_size']}, "
+        f"write_size={recipe.get('write_size', recipe['word_size'])})"
+    )
     res = subprocess.run(
-        [sys.executable, SRAM_COMPILER, config_path],
+        compiler_command(config_path),
         cwd=macro_dir,
         env=os.environ.copy(),
         stdout=subprocess.PIPE,
@@ -100,7 +148,16 @@ def generate_macro(recipe, out_dir):
         raise RuntimeError(f"OpenRAM generation failed for {name}")
     if verbose:
         sys.stderr.write(tail[-verbose:] if verbose else tail)
-    return collect_views(macro_dir, name)
+
+    views = collect_views(macro_dir, name)
+    missing = [p for p in views_paths if not os.path.exists(os.path.join(macro_dir, p))]
+    if missing or not views["lib"]:
+        sys.stderr.write(tail[-6000:])
+        raise RuntimeError(
+            f"OpenRAM did not produce all views of '{name}' "
+            f"(missing: {', '.join(missing) or 'Liberty file'})"
+        )
+    return views
 
 
 def collect_views_libs(macro_dir, name):
@@ -132,15 +189,23 @@ def write_sram_include(recipes, macros, out_dir):
     sram = [r for r in dedupe(recipes) if r["name"] in macros]
 
     def instantiate(r, instance="u_sram"):
-        # NOTE: the macro power (vccd1/vssd1) pins are intentionally left
-        # unconnected here. The memory wrapper creates a local floating
-        # 'wire VPWR/VGND', so tying vccd1 to it makes LibreLane's
-        # SetPowerConnections fail (it cannot global-connect a local net).
-        # Instead, LibreLane connects the macro power pins to the top-level
-        # VPWR/VGND from the LEF + PDN_MACRO_CONNECTIONS.
+        # The macro power pins (vccd1/vssd1) are intentionally left
+        # unconnected here: LibreLane connects them to the top-level VPWR/VGND
+        # with 'PDN_MACRO_CONNECTIONS' after the macros are placed. Connecting
+        # them to the wrapper's floating local nets would make
+        # Odb.SetPowerConnections fail.
         name = r["name"]
+        data_w = r["word_size"]
+        write_size = r.get("write_size", data_w)
+        if write_size >= data_w:
+            # Full-word write macro: one write mask bit, enable all bytes.
+            wmask = ".wmask0(|wmask0)"
+        else:
+            # Byte-enable macro: DATA_W/WRITE_SIZE mask bits.
+            wmask = ".wmask0(wmask0)"
         lines = [
             "            .clk0(clk), .csb0(csb0), .web0(web0),\n",
+            f"            {wmask},\n",
             "            .addr0(addr0), .din0(din0), .dout0(dout0),\n",
             "            .clk1(clk), .csb1(csb1), .addr1(addr1), .dout1(dout1)\n",
         ]
@@ -150,10 +215,14 @@ def write_sram_include(recipes, macros, out_dir):
     for idx, r in enumerate(sram):
         addr_w = int(round(math.log2(r["num_words"])))
         data_w = r["word_size"]
-        # Match geometry only. Byte-enable memories (WRITE_SIZE=8) reuse the
-        # full-word macro for the same geometry; byte strobes are ignored,
-        # which is acceptable for an area estimate.
-        cond = f"(ADDR_WIDTH == {addr_w}) && (DATA_WIDTH == {data_w})"
+        write_size = r.get("write_size", data_w)
+        # Match the full geometry, including the write granularity: the
+        # I-cache (full-word) and D-cache (byte-enable) data RAMs have the
+        # same (ADDR_WIDTH, DATA_WIDTH) but need different macros.
+        cond = (
+            f"(ADDR_WIDTH == {addr_w}) && (DATA_WIDTH == {data_w}) && "
+            f"(WRITE_SIZE == {write_size})"
+        )
         kw = "if" if idx == 0 else "else if"
         out.append(f"    {kw} ({cond}) begin : g_macro_{idx}\n")
         out.append(instantiate(r))
@@ -206,24 +275,26 @@ def write_rom_include(out_dir):
 
 def update_config(config_path, macros):
     """Register macros (GDS/LEF/nl/lib) and power connections in config.json."""
+    if not macros:
+        raise RuntimeError(
+            "Refusing to update config.json without any OpenRAM macro: the "
+            "design would silently fall back to behavioral SRAMs."
+        )
     if not os.path.isfile(config_path):
-        return
+        raise FileNotFoundError(f"LibreLane configuration '{config_path}' not found")
     with open(config_path) as f:
         config = json.load(f)
     # OPENRAM_RECIPES is an internal py2hwsw key, not a LibreLane variable:
     # it is only used at setup time to write `openram_recipes.json`. Keep it
     # out of the config that LibreLane validates.
     config.pop("OPENRAM_RECIPES", None)
-    if macros:
-        config["MACROS"] = macros
-        # Connect the power pins of every OpenRAM macro instance (their
-        # flattened names end in `g_macro_<n>.u_sram`) to the top-level
-        # VPWR/VGND. Scoped to macross: a bare `.*` would also try to
-        # hook up every standard cell.
-        config["PDN_MACRO_CONNECTIONS"] = [".*g_macro_[0-9]+\\.u_sram VPWR VGND vccd1 vssd1"]
-    else:
-        config.pop("MACROS", None)
-        config.pop("PDN_MACRO_CONNECTIONS", None)
+    config["MACROS"] = macros
+    # Connect the power pins of every OpenRAM macro instance (their flattened
+    # names end in `g_macro_<n>.u_sram`) to the top-level VPWR/VGND. Scoped to
+    # macros: a bare `.*` would also try to hook up every standard cell.
+    config["PDN_MACRO_CONNECTIONS"] = [
+        ".*g_macro_[0-9]+\\.u_sram VPWR VGND vccd1 vssd1"
+    ]
     with open(config_path, "w") as f:
         json.dump(config, f, indent=4)
         f.write("\n")
@@ -239,40 +310,57 @@ def main():
     args = ap.parse_args()
     FORCE = args.force
 
-    out_dir = args.out
-    recipes_path = args.recipes if os.path.isabs(args.recipes) else os.path.join(
-        os.path.dirname(args.config) or ".", args.recipes
+    out_dir = os.path.abspath(args.out)
+    recipes_path = (
+        args.recipes
+        if os.path.isabs(args.recipes)
+        else os.path.join(out_dir, args.recipes)
     )
+    config_path = (
+        args.config if os.path.isabs(args.config) else os.path.join(out_dir, args.config)
+    )
+
     recipes = []
     if os.path.isfile(recipes_path):
         with open(recipes_path) as f:
             recipes = json.load(f)
     unique = dedupe(recipes)
     print(f"{len(unique)} unique SRAM recipes from {len(recipes)} total")
+    if not unique:
+        raise RuntimeError(
+            f"No OpenRAM recipes found in '{recipes_path}'. Re-run the setup of "
+            "the core with the OpenRAM memory style."
+        )
 
     macros = {}
     for r in unique:
         name = r["name"]
         views = generate_macro(r, out_dir)
-        if views["gds"] and views["lef"]:
-            # Paths in config are relative to the design/asic dir.
-            macros[name] = {
-                "gds": [f"{name}/{name}.gds"],
-                "lef": [f"{name}/{name}.lef"],
-                "nl": [f"{name}/{name}.v"],
-                "lib": {"*": [f"{name}/{os.path.basename(p)}" for p in views["lib"].get("*", [])]},
-            }
-        else:
-            print(f"WARN: {name} missing gds/lef, skipped")
+        # generate_macro() raises if any view is missing, so this is always
+        # complete. Absolute paths keep the configuration valid when the flow
+        # is resumed from a different working directory.
+        macro_dir = os.path.join(out_dir, name)
+        macros[name] = {
+            "gds": [os.path.join(macro_dir, f"{name}.gds")],
+            "lef": [os.path.join(macro_dir, f"{name}.lef")],
+            "nl": [os.path.join(macro_dir, f"{name}.v")],
+            "lib": {
+                "*": [
+                    os.path.join(macro_dir, os.path.basename(p))
+                    for p in views["lib"].get("*", [])
+                ]
+            },
+        }
+
+    expected = {r["name"] for r in unique}
+    missing = expected - set(macros)
+    if missing:
+        raise RuntimeError(f"Missing OpenRAM macros: {sorted(missing)}")
 
     write_sram_include(recipes, macros, out_dir)
     write_rom_include(out_dir)
-
-    config_path = args.config if os.path.isabs(args.config) else os.path.join(
-        os.path.dirname(args.out) or ".", args.config
-    )
     update_config(config_path, macros)
-    print(f"Macros: {list(macros.keys())}")
+    print(f"Macros: {sorted(macros)}")
 
 
 if __name__ == "__main__":
