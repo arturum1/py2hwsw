@@ -80,6 +80,26 @@ cell appropriate for the target PDK.
 | IO terminal placement | `sky130_ef_io__gpiov2_pad/PAD` | `sg13g2_IOPadIn/pad`, `sg13g2_IOPadOut4mA/pad`, `sg13g2_IOPadInOut4mA/pad` |
 | `PAD_CELL_LIBRARY` | `sky130_ef_io` | `sg13g2_io` |
 
+### ⚠️ Sky130 Padframe Limitation
+
+**Sky130 padframe is currently not functional** due to a PDK limitation.
+
+The Sky130 PDK (`sky130_fd_io`) lacks **SITE definitions** in its LEF file
+(`sky130_ef_io.lef`). LibreLane/OpenROAD requires SITE definitions for automated
+pad ring placement (pad placement, corner alignment, filler insertion). The
+Sky130 `sky130_ef_io.lef` contains pad MACROs with `CLASS PAD` but lacks SITE
+definitions (unlike IHP's `sg13g2_ioSite`/`sg13g2_cornerSite`).
+
+**Impact:**
+- Sky130 **padless flow** (`ASIC_PADFRAME=0`) works perfectly: DRC/LVS clean, timing clean
+- Sky130 **padframe flow** (`ASIC_PADFRAME=1`) fails at floorplan/pad placement stage
+- This is a **PDK limitation**, not a Py2HWSW or LibreLane bug
+
+**Workarounds:**
+1. Use **Sky130 padless flow** and integrate into a larger design with external pad ring (e.g., Caravel, Tiny Tapeout)
+2. Use **IHP SG13G2** for full padframe tapeout (fully functional)
+3. Monitor upstream Sky130 PDK for SITE definition additions
+
 To implement the original core without pads, set `ASIC_PADFRAME=0`:
 
 ```bash
@@ -177,6 +197,7 @@ signoff timing is the one to trust.
 ## Known Issues
 
 - **Sky130 padframe DRC**: The upstream LibreLane 3.0.3 Sky130 padframe configuration has known DRC violations in the I/O ring. This is an upstream issue, not a Py2HWSW bug. Padless Sky130 flow is clean.
+- **Sky130 padframe blocked**: **Sky130 padframe is not functional** due to missing SITE definitions in `sky130_fd_io` LEF. Padless Sky130 flow works perfectly. See "Sky130 Padframe Limitation" above.
 - **Magic DRC runtime**: On large designs with heavy fill, Magic DRC (step 61) can take >1 hour. KLayout DRC is faster and runs first.
 - **IHP simulation**: Gate-level ASIC simulation (`asic-sim`) is not yet implemented for IHP (missing `sim.mk`).
 

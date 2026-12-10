@@ -190,6 +190,8 @@ make asic-build CORE=iob_edge_detect BUILD_DIR=build_ihp_padless ASIC_PDK=ihp-sg
 | Power pads | Dedicated (connected to pins) | `(* keep *)` no pins, VPWR/VGND only |
 | Bond pads | Enabled | Disabled (no bondpad in PDK) |
 
+> **⚠️ Sky130 Padframe Limitation**: Sky130 padframe (`ASIC_PADFRAME=1`) is **not functional** due to missing SITE definitions in the Sky130 PDK (`sky130_fd_io` LEF lacks SITE definitions). The padless flow (`ASIC_PADFRAME=0`) works perfectly. Use IHP SG13G2 for full padframe tapeout, or use Sky130 padless flow with external pad ring integration (e.g., Caravel, Tiny Tapeout).
+
 ## Export Cores for FuseSoC
 
 After generating the build directory for a core, users may call the Py2HWSW `export_fusesoc` target to export the core for [FuseSoC](https://github.com/olofk/fusesoc).

@@ -413,6 +413,19 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
         print(f"Padframe generation is not supported for PDK '{pdk}'.")
         return None
 
+    # Sky130 padframe limitation warning
+    if pdk.startswith("sky130"):
+        import warnings
+        warnings.warn(
+            "Sky130 padframe (ASIC_PADFRAME=1) is not functional due to missing "
+            "SITE definitions in Sky130 PDK (sky130_fd_io LEF lacks SITE definitions). "
+            "Padless flow (ASIC_PADFRAME=0) works correctly. "
+            "Use IHP SG13G2 for full padframe tapeout, or Sky130 padless flow with "
+            "external pad ring integration (e.g., Caravel, Tiny Tapeout).",
+            UserWarning,
+            stacklevel=2
+        )
+
     asic_dir = os.path.join(core.build_dir, "hardware", "asic")
     top_name = config["DESIGN_NAME"]
     if top_name.endswith("_asic"):
