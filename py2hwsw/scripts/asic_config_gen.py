@@ -384,6 +384,9 @@ def get_default_config(core, pdk="sky130A", clock_period=10, extra_config=None):
         # that pass the lint checks of the setup. The other cores have
         # warnings that would abort the flow.
         "RUN_LINTER": bool(getattr(core, "global_project_vlint", True)),
+    # Pad Verilog models for Sky130
+    "PAD_VERILOG_MODELS": "/mnt/ssd_1tb/tmp/opencode/pdk-ihp/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_io/verilog/sky130_ef_io.v",
+
     }
     if macros:
         config["MACROS"] = macros

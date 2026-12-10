@@ -18,42 +18,42 @@ PAD_SIDE_NAMES = ("PAD_SOUTH", "PAD_EAST", "PAD_NORTH", "PAD_WEST")
 SKY130_POWER_PADS = {
     "vccd": {
         "cell": "sky130_ef_io__vccd_lvc_clamped_pad",
-        "pad_pin": "VCCD_PAD",
+        "pad_pin": "VCCD",
         "core_pin": "VCCD",
         "net": "VPWR",
         "width": 75,
     },
     "vssd": {
         "cell": "sky130_ef_io__vssd_lvc_clamped_pad",
-        "pad_pin": "VSSD_PAD",
+        "pad_pin": "VSSD",
         "core_pin": "VSSD",
         "net": "VGND",
         "width": 75,
     },
     "vddio": {
-        "cell": "sky130_ef_io__vddio_hvc_clamped_pad",
-        "pad_pin": "VDDIO_PAD",
+        "cell": "sky130_ef_io__vddio_lvc_pad",
+        "pad_pin": "VDDIO",
         "core_pin": "VDDIO",
         "net": "vddio",
         "width": 75,
     },
     "vssio": {
-        "cell": "sky130_ef_io__vssio_hvc_clamped_pad",
-        "pad_pin": "VSSIO_PAD",
+        "cell": "sky130_ef_io__vssio_lvc_pad",
+        "pad_pin": "VSSIO",
         "core_pin": "VSSIO",
         "net": "vssio",
         "width": 75,
     },
     "vdda": {
-        "cell": "sky130_ef_io__vdda_hvc_clamped_pad",
-        "pad_pin": "VDDA_PAD",
+        "cell": "sky130_ef_io__vdda_lvc_pad",
+        "pad_pin": "VDDA",
         "core_pin": "VDDA",
         "net": "vdda",
         "width": 75,
     },
     "vssa": {
-        "cell": "sky130_ef_io__vssa_hvc_clamped_pad",
-        "pad_pin": "VSSA_PAD",
+        "cell": "sky130_ef_io__vssa_lvc_pad",
+        "pad_pin": "VSSA",
         "core_pin": "VSSA",
         "net": "vssa",
         "width": 75,
@@ -72,7 +72,6 @@ SKY130_COMMON_SUPPLIES = {
     "VCCD": "VPWR",
     "VSSIO": "vssio",
     "VSSD": "VGND",
-    "VSSIO_Q": "vssio",
 }
 
 IHP_POWER_PADS = {
@@ -84,8 +83,8 @@ IHP_POWER_PADS = {
 
 PDK_PROFILES = {
     "sky130": {
-        "pad_cell": "sky130_ef_io__gpiov2_pad",
-        "pad_cell_library": "sky130_ef_io",
+        "pad_cell": "sky130_ef_io__gpiov2_pad_wrapped",
+        "pad_cell_library": "sky130_fd_io",
         "pad_width": 80,
         "pad_site_width": 80,
         "filler_width": 1,
@@ -102,12 +101,15 @@ PDK_PROFILES = {
         "power_pad_ports": True,
         "connect_supplies": True,
         "keep_power_pads": False,
-        "bondpads": True,
-        "place_io_terminals": [],
-        "blackbox": True,
-        "blackbox_filename": "sky130_ef_io__blackbox_ports.v",
+        "bondpads": False,
+        "place_io_terminals": [
+            "sky130_ef_io__gpiov2_pad/PAD_A_NOESD_H",
+        ],
+        "blackbox": False,
+        "blackbox_filename": "",
         "ignore_disconnected_modules": ["sky130_ef_io__gpiov2_pad"],
     },
+
     "ihp-sg13g2": {
         "pad_cell": "sg13g2_IOPadInOut4mA",
         "pad_cell_library": "sg13g2_io",
@@ -149,14 +151,12 @@ PDK_PROFILES = {
     },
 }
 
-
 def get_pdk_profile(pdk):
     if pdk.startswith("sky130"):
         return PDK_PROFILES["sky130"]
     if pdk.startswith("ihp-sg13g2"):
         return PDK_PROFILES["ihp-sg13g2"]
     return None
-
 
 def find_matching_paren(text, start):
     depth = 0
@@ -168,7 +168,6 @@ def find_matching_paren(text, start):
             if depth == 0:
                 return index
     return -1
-
 
 def split_declarations(text):
     declarations = []
@@ -184,7 +183,6 @@ def split_declarations(text):
             start = index + 1
     declarations.append(text[start:])
     return declarations
-
 
 def get_module_info(verilog_path, module_name):
     with open(verilog_path) as file:
@@ -236,7 +234,6 @@ def get_module_info(verilog_path, module_name):
     includes = re.findall(r'`include\s+"([^"]+)"', content[: match.start()])
     return includes, params_raw, ports
 
-
 def get_macros(verilog_dir, includes):
     macros = {}
     for include in includes:
@@ -249,7 +246,6 @@ def get_macros(verilog_dir, includes):
             value = re.sub(r"//.*", "", match.group(2) or "1").strip()
             macros[match.group(1)] = value
     return macros
-
 
 def get_parameters(params_raw, macros):
     parameters = {}
@@ -266,7 +262,6 @@ def get_parameters(params_raw, macros):
             if value is not None:
                 resolved[name] = value
     return list(parameters), resolved
-
 
 def evaluate_expression(expression, macros, parameters):
     value = expression.strip()
@@ -289,7 +284,6 @@ def evaluate_expression(expression, macros, parameters):
     except (ArithmeticError, SyntaxError):
         return None
 
-
 def get_port_range(port, macros, parameters):
     if not port["width"]:
         return 0, 0
@@ -300,18 +294,15 @@ def get_port_range(port, macros, parameters):
     low = evaluate_expression(match.group(2), macros, parameters)
     return high, low
 
-
 def get_port_width(port, macros, parameters):
     high, low = get_port_range(port, macros, parameters)
     if high is None or low is None:
         return None
     return high - low + 1
 
-
 def _get_port_low_bit(port, macros, parameters):
     _, low = get_port_range(port, macros, parameters)
     return low or 0
-
 
 def unique_name(base, used):
     name = base
@@ -320,14 +311,12 @@ def unique_name(base, used):
     used.add(name)
     return name
 
-
 def common_supply_connections(profile, exclude=()):
     return [
         (pin, net)
         for pin, net in profile["common_supplies"].items()
         if pin not in exclude
     ]
-
 
 def write_pad_blackbox(asic_dir, profile):
     common = list(profile["common_supplies"])
@@ -394,10 +383,8 @@ def write_pad_blackbox(asic_dir, profile):
         file.write("\n".join(lines) + "\n")
     return path
 
-
 def pad_connections(pin, net):
     return f".{pin}({net})" if net is not None else f".{pin}()"
-
 
 def padring_side_valid(side_width, pads, min_gap, filler_width):
     total_width = sum(pad["width"] for pad in pads)
@@ -409,7 +396,6 @@ def padring_side_valid(side_width, pads, min_gap, filler_width):
     edge = (fill - between * (count - 1)) / 2
     scaled = edge / filler_width
     return abs(scaled - round(scaled)) < 1e-6
-
 
 def die_side_for_pads(pad_groups, gap_sites, profile):
     filler_width = profile["filler_width"]
@@ -432,7 +418,6 @@ def die_side_for_pads(pad_groups, gap_sites, profile):
             return int(round(side_width + 2 * (corner_size + edge_spacing)))
         side_width += filler_width
     raise ValueError("Could not compute a pad-ring-compliant die area")
-
 
 def asic_padframe_gen(core, config, pdk="sky130A"):
     profile = get_pdk_profile(pdk)
@@ -749,7 +734,6 @@ def asic_padframe_gen(core, config, pdk="sky130A"):
         file.write("\n")
     print(f"Padframe configuration written to '{pad_config_path}'.")
     return pad_config_path
-
 
 def _split_pads(pads, groups):
     result = [[] for _ in range(groups)]
