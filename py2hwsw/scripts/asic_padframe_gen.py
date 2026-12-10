@@ -60,19 +60,7 @@ SKY130_POWER_PADS = {
     },
 }
 
-SKY130_COMMON_SUPPLIES = {
-    "AMUXBUS_A": "amuxbus_a",
-    "AMUXBUS_B": "amuxbus_b",
-    "VSSA": "vssa",
-    "VDDA": "vdda",
-    "VSWITCH": "vddio",
-    "VDDIO_Q": "vddio",
-    "VCCHIB": "VPWR",
-    "VDDIO": "vddio",
-    "VCCD": "VPWR",
-    "VSSIO": "vssio",
-    "VSSD": "VGND",
-}
+SKY130_COMMON_SUPPLIES = {}
 
 IHP_POWER_PADS = {
     "vdd": {"cell": "sg13g2_IOPadVdd", "width": 80},

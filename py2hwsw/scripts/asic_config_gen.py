@@ -385,9 +385,24 @@ def get_default_config(core, pdk="sky130A", clock_period=10, extra_config=None):
         # warnings that would abort the flow.
         "RUN_LINTER": bool(getattr(core, "global_project_vlint", True)),
     # Pad Verilog models for Sky130
-    "PAD_VERILOG_MODELS": "/mnt/ssd_1tb/tmp/opencode/pdk-ihp/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_io/verilog/sky130_ef_io.v",
+    "PAD_VERILOG_MODELS": [
+        "/mnt/ssd_1tb/tmp/opencode/pdk-ihp/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_io/verilog/sky130_ef_io.v"
+    ],
+    # Pad SPICE models for Sky130
+    "PAD_SPICE_MODELS": [
+        "/mnt/ssd_1tb/tmp/opencode/pdk-ihp/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_io/spice/sky130_fd_io.spice"
+    ],
+    # Pad CDL models for Sky130
+    "PAD_CDLS": [
+        "/mnt/ssd_1tb/tmp/opencode/pdk-ihp/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_io/cdl/sky130_ef_io.cdl"
+    ],
+    # Workaround: add pad verilog models to EXTRA_VERILOG_MODELS
+    # because Synthesis step has power_defines=False and doesn't include PAD_VERILOG_MODELS
+    "EXTRA_VERILOG_MODELS": [
+        "/mnt/ssd_1tb/tmp/opencode/pdk-ihp/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_io/verilog/sky130_ef_io_sta_blackbox.v"
+    ],
 
-    }
+}
     if macros:
         config["MACROS"] = macros
     
