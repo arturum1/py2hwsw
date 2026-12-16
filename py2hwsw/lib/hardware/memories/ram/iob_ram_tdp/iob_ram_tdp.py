@@ -102,16 +102,10 @@ def setup(py_params_dict):
             // For true dual port, we need to handle concurrent access to same address
             // This is a simplified implementation - for register file use case,
             // we assume no simultaneous read/write to same address on different ports
-            // Declare the power nets here so they are not implicit wires. The
-            // hard macro power pins are only connected by the wrapper when the
-            // USE_POWER_PINS define is set (LibreLane enables it by default and
-            // connects the macro power pins through the PDN/VDD_NETS).
-            wire VPWR;
-            wire VGND;
-            
             sram_1rw1r_wrapper #(
                 .ADDR_WIDTH(ADDR_W),
                 .DATA_WIDTH(DATA_W),
+                .WRITE_SIZE(DATA_W),
                 .SIMULATION(0)
             ) u_sram_a (
                 .clk(clk_i),
@@ -125,15 +119,14 @@ def setup(py_params_dict):
                 // Port 1 (R): used for Port B read (when not writing)
                 .csb1(~enB_i),
                 .addr1(addrB_i),
-                .dout1(dB_o),
-                .VPWR(VPWR),
-                .VGND(VGND)
+                .dout1(dB_o)
             );
             
             // Second SRAM for Port B writes
             sram_1rw1r_wrapper #(
                 .ADDR_WIDTH(ADDR_W),
                 .DATA_WIDTH(DATA_W),
+                .WRITE_SIZE(DATA_W),
                 .SIMULATION(0)
             ) u_sram_b (
                 .clk(clk_i),
@@ -147,9 +140,7 @@ def setup(py_params_dict):
                 // Port 1 (R): used for Port A read (when not writing)
                 .csb1(~enA_i),
                 .addr1(addrA_i),
-                .dout1(/* open */),
-                .VPWR(VPWR),
-                .VGND(VGND)
+                .dout1(/* open */)
             );
             
             // Note: For true dual-port behavior, a more complex implementation

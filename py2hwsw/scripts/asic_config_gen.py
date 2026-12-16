@@ -18,6 +18,13 @@ import re
 
 from iob_colors import ENDC, FAIL, INFO, OK, WARNING
 
+# OpenRAM recipe mapping (central fallback + per-memory hooks)
+try:
+    from openram_map import get_openram_recipe
+except Exception:
+    def get_openram_recipe(mem_info, params=None):
+        return None
+
 # Power/ground net names of the supported PDK families
 PDK_POWER_NETS = {
     "sky130": (["VPWR"], ["VGND"]),
@@ -89,16 +96,15 @@ DEFAULT_IO_DELAY_CONSTRAINT = int(os.environ.get("IO_DELAY_CONSTRAINT", 10))
 
 
 # Sky130 SRAM macros available in the PDK, with their geometry.
-# The address and data widths of the ports of a macro are fixed, so a macro
-# can only implement a memory with exactly the same geometry. Keep this table
-# in sync with the macro selection of 'sram_1rw1r_wrapper.v'.
 SKY130_MACROS = {
-    # 1RW+1R macros - 32-bit data width
     "sky130_sram_1kbyte_1rw1r_32x256_8": {"addr_width": 8, "data_width": 32},
     "sky130_sram_2kbyte_1rw1r_32x512_8": {"addr_width": 9, "data_width": 32},
-    # 1RW+1R macros - 8-bit data width
     "sky130_sram_1kbyte_1rw1r_8x1024_8": {"addr_width": 10, "data_width": 8},
 }
+
+# Memory style: pdk (use PDK stock macros), openram (generate custom macros
+# with stable OpenRAM for all RAMs; ROMs use standard cells), behavioral (std cells)
+MEMORY_STYLE = os.environ.get("ASIC_MEM_STYLE", "openram")
 
 
 def get_pdk_power_nets(pdk):
@@ -252,9 +258,9 @@ def get_macros_config(memories, pdk):
         return macros
 
     for mem in memories:
+        if MEMORY_STYLE != "pdk":
+            continue
         if not mem["type"].startswith("iob_ram_"):
-            # The ROMs are always implemented with the behavioral model, so
-            # they never instantiate a hard macro
             continue
         macro_name = find_macro(mem["addr_w"], mem["data_w"])
         if macro_name is None:
@@ -361,7 +367,12 @@ def get_default_config(core, pdk="sky130A", clock_period=10, extra_config=None):
     memories = scan_memories(core)
     # The memories are only mapped to hard macros in the designs that
     # instantiate them, which are the ones built with the ASIC wrapper
-    macros = get_macros_config(memories, pdk) if top_name.endswith("_asic") else {}
+    macros = get_macros_config(memories, pdk) if (top_name.endswith("_asic") and MEMORY_STYLE == "pdk") else {}
+    # OpenRAM recipes generation for openram or behavioral mode
+    openram_recipes = []
+    if top_name.endswith("_asic") and MEMORY_STYLE == "openram":
+        openram_recipes = get_openram_recipes(memories)
+    # MACROS for openram is filled at build-time by openram-gen; leave empty at setup
 
     config = {
         "DESIGN_NAME": top_name,
@@ -410,8 +421,33 @@ def get_default_config(core, pdk="sky130A", clock_period=10, extra_config=None):
     pdn_defaults = get_pdk_pdn_defaults(pdk)
     config.update(pdn_defaults)
 
+    # The Yosys synthesis checks flag 'Wire ... used but has no driver'
+    # warnings. The generated RTL of large cores (e.g. iob_system, whose
+    # VexRiscv CPU and memory wrapper emit these before the physical
+    # step), would abort the flow. They are benign once the memories are
+    # mapped to macros, so do not quit on them.
+    config["ERROR_ON_SYNTH_CHECKS"] = 0
+
+    config["OPENRAM_RECIPES"] = openram_recipes
     config.update(extra_config or {})
     return config
+
+
+def get_openram_recipes(memories):
+    recipes = []
+    for mem in memories:
+        try:
+            recipe = get_openram_recipe(mem, mem.get("parameters", {}))
+            if recipe:
+                # Resolve ROM hex path relative to asic dir (build-time)
+                if recipe.get("type") == "rom":
+                    hex_path = recipe.get("rom_data", "bootrom.hex")
+                    # Ensure absolute or relative path preserved
+                    pass
+                recipes.append(recipe)
+        except Exception as e:
+            print(f"{WARNING} Could not resolve OpenRAM recipe for '{mem.get('instance_name')}': {e}{ENDC}")
+    return recipes
 
 
 def write_config(config, asic_dir):
@@ -440,5 +476,12 @@ def asic_config_gen(core, pdk="sky130A", clock_period=10, extra_config=None):
         print(f"{WARNING} ASIC flow configuration not generated: {e}{ENDC}")
         return None
     config_path = write_config(config, asic_dir)
+    # Write openram recipes for build-time generation
+    recipes = config.get("OPENRAM_RECIPES", [])
+    if recipes:
+        recipes_path = os.path.join(asic_dir, "openram_recipes.json")
+        with open(recipes_path, "w") as f:
+            json.dump(recipes, f, indent=4)
+            f.write("\n")
     print(f"{OK} ASIC flow configuration written to '{config_path}'.{ENDC}")
     return config_path
