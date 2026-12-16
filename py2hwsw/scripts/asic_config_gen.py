@@ -279,6 +279,11 @@ def scan_memories(core):
             core_name = subblock.get("core", "")
             if is_mem_core(core_name):
                 params = subblock.get("parameters", {})
+                # Skip blackbox memories - they don't need macros or OpenRAM
+                # MEM_BLACKBOX can be 1 (direct value) or "MEM_BLACKBOX" (reference to wrapper param)
+                mem_blackbox = params.get("MEM_BLACKBOX")
+                if mem_blackbox == 1 or mem_blackbox == "1" or mem_blackbox == "MEM_BLACKBOX":
+                    continue
                 memories.append(
                     {
                         "instance_name": subblock.get("instance_name", ""),

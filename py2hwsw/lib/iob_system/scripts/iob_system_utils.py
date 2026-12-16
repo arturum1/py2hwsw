@@ -210,6 +210,10 @@ def connect_peripherals_cbus(attributes_dict, peripherals, params):
         if block["instance_name"] == "iob_pbus_split":
             pbus_split = block
 
+    # If no pbus_split (no peripherals), nothing to connect
+    if pbus_split is None:
+        return
+
     # Number of peripherals = peripherals
     num_peripherals = len(peripherals)
     peripheral_addr_w = params["addr_w"] - 2 - (num_peripherals - 1).bit_length()

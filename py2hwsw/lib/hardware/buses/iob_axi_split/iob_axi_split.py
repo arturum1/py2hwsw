@@ -31,13 +31,13 @@ def setup(py_params_dict):
     SEL_W_EXT = NUM_MANAGERS.bit_length()
     # Zero-extension (in Verilog) of a NBITS-wide select to SEL_W_EXT bits
     _pad = SEL_W_EXT - NBITS
-    _read_sel_ext_rhs = "read_sel" if _pad == 0 else f"{{{_pad}{{1'b0}}, read_sel}}"
+    _read_sel_ext_rhs = "read_sel" if _pad == 0 else f"{{{_pad}'b0, read_sel}}"
     _read_sel_reg_ext_rhs = (
-        "read_sel_reg" if _pad == 0 else f"{{{_pad}{{1'b0}}, read_sel_reg}}"
+        "read_sel_reg" if _pad == 0 else f"{{{_pad}'b0, read_sel_reg}}"
     )
-    _write_sel_ext_rhs = "write_sel" if _pad == 0 else f"{{{_pad}{{1'b0}}, write_sel}}"
+    _write_sel_ext_rhs = "write_sel" if _pad == 0 else f"{{{_pad}'b0, write_sel}}"
     _write_sel_reg_ext_rhs = (
-        "write_sel_reg" if _pad == 0 else f"{{{_pad}{{1'b0}}, write_sel_reg}}"
+        "write_sel_reg" if _pad == 0 else f"{{{_pad}'b0, write_sel_reg}}"
     )
 
     TRANSFER_COUNTER_DATA_W = py_params_dict.get("transfer_counter_data_w", 5)

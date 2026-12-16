@@ -39,6 +39,14 @@ def setup(py_params_dict):
                 "max": "1",
                 "descr": "Use ASIC hard macros (1) or behavioral RTL (0)",
             },
+            {
+                "name": "MEM_BLACKBOX",
+                "type": "P",
+                "val": "0",
+                "min": "0",
+                "max": "1",
+                "descr": "Use blackbox (1) or real memory (0)",
+            },
         ],
         "ports": [
             {
@@ -55,7 +63,11 @@ def setup(py_params_dict):
             {
                 "verilog_code": """
     generate
-        if (MEM_ASIC) begin : g_asic
+        if (MEM_BLACKBOX) begin : g_blackbox
+            // Blackbox memory - no internal logic, for ASIC flow without memory macros
+            // Outputs are driven to 0 to avoid X-propagation
+            assign r_data_o = {DATA_W{1'b0}};
+        end else if (MEM_ASIC) begin : g_asic
             // ASIC hard macro wrapper (sky130 1RW+1R SRAM)
             // Map write port -> Port 0 (RW), read port -> Port 1 (R)
             sram_1rw1r_wrapper #(
