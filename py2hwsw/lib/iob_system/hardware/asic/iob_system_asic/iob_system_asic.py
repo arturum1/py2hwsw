@@ -11,7 +11,7 @@ def setup(py_params_dict):
     This follows the same pattern as the simulation and FPGA wrappers: it is a
     superblock of the iob_system memory wrapper (iob_system_mwrap). The memory
     wrapper is shared by every flow (sim/fpga/asic); only the top changes. This
-    ASIC top forces the use of ASIC hard macros by passing MEM_ASIC=1 (and
+    ASIC top forces the use of blackbox memories by passing MEM_BLACKBOX=1 (and
     MEM_NO_READ_ON_WRITE=1) to the memory wrapper, which forwards them to the
     instantiated memory primitives. No Verilog define is required.
     """
@@ -30,9 +30,9 @@ def setup(py_params_dict):
             {
                 "core": issuer["original_name"],
                 "instance_name": "iob_system_mwrap",
-                "instance_description": "Memory wrapper (ASIC hard macros)",
+                "instance_description": "Memory wrapper (blackbox memories for ASIC flow)",
                 "parameters": {
-                    "MEM_ASIC": 1,
+                    "MEM_BLACKBOX": 1,
                     "MEM_NO_READ_ON_WRITE": 1,
                 },
                 "connect": connect,

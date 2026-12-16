@@ -273,10 +273,9 @@ def setup(py_params_dict):
         )
 
         # Extra Verilog parameters for this memory subblock.
-        # Forward MEM_ASIC (and MEM_NO_READ_ON_WRITE for RAMs) from the wrapper
+        # Forward MEM_ASIC, MEM_BLACKBOX (and MEM_NO_READ_ON_WRITE for RAMs) from the wrapper
         # confs so the memory follows the wrapper's configuration. The memory
-        # primitives select behavioral RTL vs ASIC hard macros with MEM_ASIC
-        # alone, so SIMULATION is not forwarded to them.
+        # primitives select behavioral RTL vs ASIC hard macros vs blackbox with these.
         extra_params = {}
         if "ram" in type or "rom" in type:
             mem_dir, file_ext = find_module_setup_dir(type)
@@ -286,6 +285,8 @@ def setup(py_params_dict):
             mem_conf_names = get_conf_names(mem_dict.get("confs", []))
             if "MEM_ASIC" in mem_conf_names:
                 extra_params["MEM_ASIC"] = "MEM_ASIC"
+            if "MEM_BLACKBOX" in mem_conf_names:
+                extra_params["MEM_BLACKBOX"] = "MEM_BLACKBOX"
             if "MEM_NO_READ_ON_WRITE" in mem_conf_names:
                 extra_params["MEM_NO_READ_ON_WRITE"] = "MEM_NO_READ_ON_WRITE"
 
@@ -344,6 +345,25 @@ def setup(py_params_dict):
                 "min": "0",
                 "max": "1",
                 "descr": "Use ASIC hard macros (1) or behavioral RTL (0)",
+            },
+        ]
+
+    # Add MEM_BLACKBOX to the attributes dictionary
+    # if the user has not set it
+    has_mem_blackbox_in_attrs = False
+    for conf in confs_without_groups:
+        if conf["name"] == "MEM_BLACKBOX":
+            has_mem_blackbox_in_attrs = True
+            break
+    if not has_mem_blackbox_in_attrs:
+        attributes_dict["confs"] += [
+            {
+                "name": "MEM_BLACKBOX",
+                "type": "P",
+                "val": "0",
+                "min": "0",
+                "max": "1",
+                "descr": "Use blackbox memories (1) or real memories (0)",
             },
         ]
 
