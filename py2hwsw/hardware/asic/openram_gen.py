@@ -327,10 +327,8 @@ def main():
     unique = dedupe(recipes)
     print(f"{len(unique)} unique SRAM recipes from {len(recipes)} total")
     if not unique:
-        raise RuntimeError(
-            f"No OpenRAM recipes found in '{recipes_path}'. Re-run the setup of "
-            "the core with the OpenRAM memory style."
-        )
+        print("No OpenRAM recipes found; skipping OpenRAM macro generation.")
+        sys.exit(0)
 
     macros = {}
     for r in unique:

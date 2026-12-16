@@ -395,23 +395,33 @@ def get_default_config(core, pdk="sky130A", clock_period=10, extra_config=None):
         # that pass the lint checks of the setup. The other cores have
         # warnings that would abort the flow.
         "RUN_LINTER": bool(getattr(core, "global_project_vlint", True)),
-    # Pad Verilog models for Sky130
+    # Pad Verilog/SPICE/CDL models for Sky130
     "PAD_VERILOG_MODELS": [
         "/mnt/ssd_1tb/tmp/opencode/pdk-ihp/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_io/verilog/sky130_ef_io.v"
-    ],
-    # Pad SPICE models for Sky130
+    ] if pdk.startswith("sky130") else [],
     "PAD_SPICE_MODELS": [
         "/mnt/ssd_1tb/tmp/opencode/pdk-ihp/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_io/spice/sky130_fd_io.spice"
-    ],
-    # Pad CDL models for Sky130
+    ] if pdk.startswith("sky130") else [],
     "PAD_CDLS": [
         "/mnt/ssd_1tb/tmp/opencode/pdk-ihp/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_io/cdl/sky130_ef_io.cdl"
-    ],
+    ] if pdk.startswith("sky130") else [],
     # Workaround: add pad verilog models to EXTRA_VERILOG_MODELS
     # because Synthesis step has power_defines=False and doesn't include PAD_VERILOG_MODELS
     "EXTRA_VERILOG_MODELS": [
         "/mnt/ssd_1tb/tmp/opencode/pdk-ihp/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_io/verilog/sky130_ef_io_sta_blackbox.v"
-    ],
+    ] if pdk.startswith("sky130") else [],
+    # Pad Verilog models for IHP SG13G2
+    "PAD_VERILOG_MODELS": [
+        "/mnt/ssd_1tb/tmp/opencode/pdk-ihp/ciel/ihp-sg13g2/versions/c4b8b4e5e7a05f375cca3815d51b3a37721fbf5c/ihp-sg13g2/libs.ref/sg13g2_io/verilog/sg13g2_io.v"
+    ] if pdk.startswith("ihp-sg13g2") else [],
+    # Pad SPICE models for IHP SG13G2
+    "PAD_SPICE_MODELS": [
+        "/mnt/ssd_1tb/tmp/opencode/pdk-ihp/ciel/ihp-sg13g2/versions/c4b8b4e5e7a05f375cca3815d51b3a37721fbf5c/ihp-sg13g2/libs.ref/sg13g2_io/spice/sg13g2_io.spi"
+    ] if pdk.startswith("ihp-sg13g2") else [],
+    # Pad CDL models for IHP SG13G2
+    "PAD_CDLS": [
+        "/mnt/ssd_1tb/tmp/opencode/pdk-ihp/ciel/ihp-sg13g2/versions/c4b8b4e5e7a05f375cca3815d51b3a37721fbf5c/ihp-sg13g2/libs.ref/sg13g2_io/cdl/sg13g2_io.cdl"
+    ] if pdk.startswith("ihp-sg13g2") else [],
 
 }
     if macros:
@@ -478,10 +488,9 @@ def asic_config_gen(core, pdk="sky130A", clock_period=10, extra_config=None):
     config_path = write_config(config, asic_dir)
     # Write openram recipes for build-time generation
     recipes = config.get("OPENRAM_RECIPES", [])
-    if recipes:
-        recipes_path = os.path.join(asic_dir, "openram_recipes.json")
-        with open(recipes_path, "w") as f:
-            json.dump(recipes, f, indent=4)
-            f.write("\n")
+    recipes_path = os.path.join(asic_dir, "openram_recipes.json")
+    with open(recipes_path, "w") as f:
+        json.dump(recipes, f, indent=4)
+        f.write("\n")
     print(f"{OK} ASIC flow configuration written to '{config_path}'.{ENDC}")
     return config_path
