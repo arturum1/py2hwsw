@@ -28,22 +28,22 @@ let
 in
 python.pkgs.buildPythonPackage rec {
   pname = "openram";
-  version = "1.2.49";
+  version = "1.2.50";
   pyproject = true;
 
   src = pkgs.fetchFromGitHub {
     owner = "VLSIDA";
     repo = "OpenRAM";
-    rev = "b2b069ce119d1488cbe6883b2240bceb5c7ce29a";
-    sha256 = "01pxwly22k57yqc1fxpwyw8rb648fh7vccl5fz2a9fs0lk0nmx32";
+    rev = "2f7b3866418ac1ce17ad959207a1489033d8c577";
+    sha256 = "sha256-kaNO6gORiYCeDmfFcmo5UGcj3cRQHl6Bs4B1iIjxXH8=";
   };
 
   # Sky130 SRAM library cells (separate repo from Google)
   sky130_sram_lib = pkgs.fetchFromGitHub {
-    owner = "google";
-    repo = "skywater-pdk-libs-sky130_fd_bd_sram";
-    rev = "be33adbcf188fdeab5c061699847d9d440f7a084";
-    sha256 = "0a6ndz4xl3laqync9m3bfn23njacbz5j2pnbg4i9wn1lpivxi75k";
+    owner = "vlsida";
+    repo = "sky130_fd_bd_sram";
+    rev = "fc63b12883b4bf458ee8c756ba64c37063e1ffb9";
+    sha256 = "sha256-mGktdoVNzTrhRuWQQigPLLGt7eaXQpdGz0/dXYFdTFM=";
   };
 
   nativeBuildInputs = [
