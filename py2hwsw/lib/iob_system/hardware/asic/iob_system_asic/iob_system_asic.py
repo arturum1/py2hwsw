@@ -6,18 +6,13 @@ import copy
 
 
 def setup(py_params_dict):
-    """ASIC top wrapper for iob_system.
+    """ASIC top wrapper for iob_system (two-stage flow).
 
-    This follows the same pattern as the simulation and FPGA wrappers: it is a
-    superblock of the iob_system memory wrapper (iob_system_mwrap). The memory
-    wrapper is shared by every flow (sim/fpga/asic); only the top changes. This
-    ASIC top forces the use of blackbox memories by passing MEM_BLACKBOX=1 (and
-    MEM_NO_READ_ON_WRITE=1) to the memory wrapper, which forwards them to the
-    instantiated memory primitives. No Verilog define is required.
+    This wrapper instantiates iob_system DIRECTLY (not through iob_memwrapper)
+    with expose_memory_ports=1, so all memory interfaces are exposed as ports.
+    Stage 2 will connect these ports to OpenRAM macros.
     """
-    # The issuer is the iob_system memory wrapper. Its external (non-memory)
-    # ports become the ports of this ASIC top and are connected 1:1 to the
-    # wrapped memory wrapper instance.
+    # Get the issuer's ports (which is iob_system with expose_memory_ports=1)
     issuer = py_params_dict.get("issuer", {})
     ports = copy.deepcopy(issuer.get("ports", []))
     connect = {port["name"]: port["name"] for port in ports}
@@ -28,13 +23,9 @@ def setup(py_params_dict):
         "ports": ports,
         "subblocks": [
             {
-                "core": issuer["original_name"],
-                "instance_name": "iob_system_mwrap",
-                "instance_description": "Memory wrapper (blackbox memories for ASIC flow)",
-                "parameters": {
-                    "MEM_BLACKBOX": 1,
-                    "MEM_NO_READ_ON_WRITE": 1,
-                },
+                "core": "iob_system",
+                "instance_name": "u_iob_system",
+                "instance_description": "iob_system with exposed memory interfaces",
                 "connect": connect,
             },
         ],

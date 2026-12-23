@@ -137,6 +137,7 @@ def setup(py_params_dict):
                     ),
                     "build_dir": issuer_py_params.get("build_dir", ""),
                     "py2hwsw_target": issuer_py_params.get("py2hwsw_target", "setup"),
+                    "from_memwrapper": 1,
                 }
             )
         else:
@@ -272,10 +273,18 @@ def setup(py_params_dict):
             }
         )
 
+        # Read ASIC parameters from the superblock's parameters dict
+        superblock_params = py_params_dict.get("parameters", {})
+        mem_no_read_on_write_val = superblock_params.get("MEM_NO_READ_ON_WRITE", 0)
+        mem_asic_val = superblock_params.get("MEM_ASIC", 0)
+        mem_blackbox_val = superblock_params.get("MEM_BLACKBOX", 0)
+
         # Extra Verilog parameters for this memory subblock.
         # Forward MEM_ASIC, MEM_BLACKBOX (and MEM_NO_READ_ON_WRITE for RAMs) from the wrapper
         # confs so the memory follows the wrapper's configuration. The memory
         # primitives select behavioral RTL vs ASIC hard macros vs blackbox with these.
+        # ROM should use stdcells (blackbox=0), RAMs use blackbox (blackbox=1).
+        # Use literal values from superblock parameters to ensure Yosys can constant-fold.
         extra_params = {}
         if "ram" in type or "rom" in type:
             mem_dir, file_ext = find_module_setup_dir(type)
@@ -284,11 +293,16 @@ def setup(py_params_dict):
             mem_dict = mem_module.setup({})
             mem_conf_names = get_conf_names(mem_dict.get("confs", []))
             if "MEM_ASIC" in mem_conf_names:
-                extra_params["MEM_ASIC"] = "MEM_ASIC"
+                extra_params["MEM_ASIC"] = mem_asic_val
             if "MEM_BLACKBOX" in mem_conf_names:
-                extra_params["MEM_BLACKBOX"] = "MEM_BLACKBOX"
+                # ROM should NOT be blackboxed (use stdcells for bootrom)
+                # RAMs should be blackboxed (no internal logic)
+                if "rom" in type:
+                    extra_params["MEM_BLACKBOX"] = 0
+                else:
+                    extra_params["MEM_BLACKBOX"] = mem_blackbox_val
             if "MEM_NO_READ_ON_WRITE" in mem_conf_names:
-                extra_params["MEM_NO_READ_ON_WRITE"] = "MEM_NO_READ_ON_WRITE"
+                extra_params["MEM_NO_READ_ON_WRITE"] = mem_no_read_on_write_val
 
         # Add memory instace to subblocks list
         attributes_dict["subblocks"].append(
@@ -310,6 +324,12 @@ def setup(py_params_dict):
     if "superblocks" in attrs:
         attributes_dict["superblocks"] = attrs["superblocks"]
 
+    # Read ASIC parameters from the superblock's parameters dict
+    superblock_params = py_params_dict.get("parameters", {})
+    mem_no_read_on_write_val = superblock_params.get("MEM_NO_READ_ON_WRITE", 0)
+    mem_asic_val = superblock_params.get("MEM_ASIC", 0)
+    mem_blackbox_val = superblock_params.get("MEM_BLACKBOX", 0)
+
     # Add MEM_NO_READ_ON_WRITE to the attributes dictionary
     # if the user has not set it
     has_mem_no_read_on_write_in_attrs = False
@@ -322,7 +342,7 @@ def setup(py_params_dict):
             {
                 "name": "MEM_NO_READ_ON_WRITE",
                 "type": "P",
-                "val": "0",
+                "val": str(mem_no_read_on_write_val),
                 "min": "0",
                 "max": "1",
                 "descr": "No simultaneous read/write",
@@ -341,7 +361,7 @@ def setup(py_params_dict):
             {
                 "name": "MEM_ASIC",
                 "type": "P",
-                "val": "0",
+                "val": str(mem_asic_val),
                 "min": "0",
                 "max": "1",
                 "descr": "Use ASIC hard macros (1) or behavioral RTL (0)",
@@ -360,7 +380,7 @@ def setup(py_params_dict):
             {
                 "name": "MEM_BLACKBOX",
                 "type": "P",
-                "val": "0",
+                "val": str(mem_blackbox_val),
                 "min": "0",
                 "max": "1",
                 "descr": "Use blackbox memories (1) or real memories (0)",

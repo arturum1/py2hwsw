@@ -1005,6 +1005,23 @@ def setup(py_params: dict):
         },
         # FPGA wrappers added automatically
     ]
+    # ASIC wrapper (iob_system_asic) - added as superblock so it wraps iob_system_mwrap
+    # The framework automatically creates iob_system_mwrap (via iob_memwrapper) for top modules with memory interfaces
+    # iob_system_asic will be a superblock of iob_system_mwrap, instantiating it with MEM_ASIC=1
+    if params.get("asic_wrapper", False):
+        attributes_dict["superblocks"] += [
+            {
+                "core": "iob_system_asic",
+                "instance_name": "iob_system_asic",
+                "instance_description": "ASIC top wrapper (hard macros via OpenRAM)",
+                "parameters": {
+                    "MEM_ASIC": 1,
+                    "MEM_NO_READ_ON_WRITE": 1,
+                },
+                "iob_system_params": params,
+                "dest_dir": "hardware/asic/src",
+            },
+        ]
     if params["include_tester"]:
         # Append tester to "superblocks" list of memory wrapper
         attributes_dict["superblocks"] += [

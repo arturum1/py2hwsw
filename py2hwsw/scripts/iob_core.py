@@ -268,7 +268,9 @@ class iob_core(iob_module, iob_instance):
             self.__fix_subblock_cbus_widths()
 
         # Create memory wrapper for top module if any memory interfaces are used
-        if self.is_top_module or self.is_tester:
+        # Skip memory wrapper creation if expose_memory_ports is set (for two-stage flow)
+        expose_memory_ports = self.received_python_parameters.get("expose_memory_ports", False)
+        if (self.is_top_module or self.is_tester) and not expose_memory_ports:
             # Check if any memory interfaces are used and are a manager
             found_mem_if = False
             for port in self.ports:
@@ -629,12 +631,22 @@ class iob_core(iob_module, iob_instance):
 
     def __create_memwrapper(self, superblocks):
         """Create memory wrapper for top module"""
+        # Pass ASIC memory parameters to the memory wrapper if this is an ASIC flow
+        memwrapper_params = {}
+        if self.received_python_parameters.get("asic_wrapper", False):
+            memwrapper_params = {
+                "MEM_ASIC": 1,
+                "MEM_BLACKBOX": 1,
+                "MEM_NO_READ_ON_WRITE": self.received_python_parameters.get("MEM_NO_READ_ON_WRITE", 1),
+            }
+        
         new_superblocks = [
             {
                 "core": "iob_memwrapper",
                 "instance_name": f"{self.name}_memwrapper",
                 "mem_if_names": interfaces.mem_if_names,
                 "superblocks": superblocks,
+                "parameters": memwrapper_params,
             },
         ]
         return new_superblocks

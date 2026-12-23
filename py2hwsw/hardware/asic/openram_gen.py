@@ -275,11 +275,6 @@ def write_rom_include(out_dir):
 
 def update_config(config_path, macros):
     """Register macros (GDS/LEF/nl/lib) and power connections in config.json."""
-    if not macros:
-        raise RuntimeError(
-            "Refusing to update config.json without any OpenRAM macro: the "
-            "design would silently fall back to behavioral SRAMs."
-        )
     if not os.path.isfile(config_path):
         raise FileNotFoundError(f"LibreLane configuration '{config_path}' not found")
     with open(config_path) as f:
@@ -292,9 +287,13 @@ def update_config(config_path, macros):
     # Connect the power pins of every OpenRAM macro instance (their flattened
     # names end in `g_macro_<n>.u_sram`) to the top-level VPWR/VGND. Scoped to
     # macros: a bare `.*` would also try to hook up every standard cell.
-    config["PDN_MACRO_CONNECTIONS"] = [
-        ".*g_macro_[0-9]+\\.u_sram VPWR VGND vccd1 vssd1"
-    ]
+    if macros:
+        config["PDN_MACRO_CONNECTIONS"] = [
+            ".*g_macro_[0-9]+\\.u_sram VPWR VGND vccd1 vssd1"
+        ]
+    else:
+        # No macros (e.g., Stage 1 macro with exposed ports) - remove PDN_MACRO_CONNECTIONS
+        config.pop("PDN_MACRO_CONNECTIONS", None)
     with open(config_path, "w") as f:
         json.dump(config, f, indent=4)
         f.write("\n")
@@ -327,10 +326,11 @@ def main():
     unique = dedupe(recipes)
     print(f"{len(unique)} unique SRAM recipes from {len(recipes)} total")
     if not unique:
-        raise RuntimeError(
-            f"No OpenRAM recipes found in '{recipes_path}'. Re-run the setup of "
-            "the core with the OpenRAM memory style."
-        )
+        print("No OpenRAM recipes - writing behavioral fallbacks only")
+        write_sram_include(recipes, {}, out_dir)
+        write_rom_include(out_dir)
+        update_config(config_path, {})
+        return
 
     macros = {}
     for r in unique:
